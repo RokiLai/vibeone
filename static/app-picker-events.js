@@ -52,7 +52,7 @@
       const name = prompt(`在 ${parentPath} 下新建文件夹名称：`);
       if (!name || !name.trim()) return;
       try {
-        const res = await fetch('/api/fs/mkdir', {
+        const res = await apiFetch('/api/fs/mkdir', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',

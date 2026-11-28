@@ -17,7 +17,7 @@
           _sidebarRenderDeferred = false;
           renderSidebarSessions({ force: true });
         }
-      }, 0);
+      }, 140);
     }
 
     if (els.sidebarSessions && typeof els.sidebarSessions.addEventListener === 'function') {
@@ -109,6 +109,10 @@
       const rawQ = (els.sidebarSearch.value || '').trim();
       const q = rawQ.toLowerCase();
       const rawList = state.sessionsCache || [];
+      if (!q && !rawList.length && state.sessionsLoaded === false) {
+        els.sidebarSessions.innerHTML = '<div class="text-slate-500 text-xs text-center py-8">正在加载工作区与会话...</div>';
+        return;
+      }
       const activeHits =
         rawQ &&
         state.sidebarSearchQuery === rawQ &&
@@ -227,6 +231,7 @@
             title: s.title,
           });
           if (!sent) return;
+          state.switchingToSessionId = s.session_id;
           const prevSid = state.currentSessionId;
           if (prevSid && Array.isArray(state.sessionsCache)) {
             const prevEntry = state.sessionsCache.find((x) => x && x.session_id === prevSid);

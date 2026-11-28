@@ -9,37 +9,9 @@ os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-master-token")
 from fastapi import HTTPException
 import server
 from vibeone.routes.static_assets import get_app_js_bundle, render_index_html
+from vibeone.web_build import load_app_script_files
 
-
-APP_SCRIPTS = [
-    "/static/app-i18n-dict.js",
-    "/static/app-i18n.js",
-    "/static/app-bootstrap.js",
-    "/static/app-telemetry.js",
-    "/static/app-sidebar-gestures.js",
-    "/static/app-sidebar-search.js",
-    "/static/app-sidebar-actions.js",
-    "/static/app-sidebar.js",
-    "/static/app-chat-markdown.js",
-    "/static/app-chat-helpers.js",
-    "/static/app-chat-render.js",
-    "/static/app-chat.js",
-    "/static/app-pickers.js",
-    "/static/app-websocket.js",
-    "/static/app-auth.js",
-    "/static/app-composer-cards.js",
-    "/static/app-composer-slash.js",
-    "/static/app-composer.js",
-    "/static/app-picker-events.js",
-    "/static/app-profiles.js",
-    "/static/app-profile-login.js",
-    "/static/app-settings.js",
-    "/static/app-image-viewer.js",
-    "/static/app-git-diff-format.js",
-    "/static/app-git-diff.js",
-    "/static/app-file-tools.js",
-    "/static/app.js",
-]
+APP_SCRIPTS = [f"/static/{name}" for name in load_app_script_files(server.config.BASE_DIR)]
 
 
 class ScriptParser(HTMLParser):
@@ -460,6 +432,7 @@ const state = {{
 function $(id) {{ return null; }}
 function escapeHtml(s) {{ return String(s || ''); }}
 function fetch() {{ fetchCalls += 1; return Promise.resolve({{ ok: true, json: () => Promise.resolve({{ profiles: state.profiles }}) }}); }}
+function apiFetch(...args) {{ return fetch(...args); }}
 function cacheCurrentSessionView() {{ cachedCount += 1; }}
 function restoreCachedSessionView(p, sid) {{ restoredTarget = `${{p}}:${{sid}}`; state.currentSessionId = sid; return true; }}
 function showSessionSwitchPlaceholder() {{}}

@@ -16,6 +16,11 @@ class ReloadProfileRequest(BaseModel):
     force: bool = False
 
 
+class DeleteProfileRequest(BaseModel):
+    profile: str
+    force: bool = False
+
+
 class StartProfileLoginRequest(BaseModel):
     profile: str
     backend: Optional[str] = None

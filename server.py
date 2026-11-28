@@ -5,7 +5,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, Request, WebSocket
+from fastapi import Depends, FastAPI, Request, WebSocket
 from fastapi.middleware.gzip import GZipMiddleware
 
 from vibeone import auth_http, config, passkey, quota, restart
@@ -30,6 +30,7 @@ from vibeone.auth_http import (
 )
 from vibeone.engines import ProfileManagerPool
 from vibeone.push import WebPushManager
+from vibeone.relay_client import RelayBridgeClient
 from vibeone.restart import _spawn_launchd_restart, make_deferred_restart_trigger
 from vibeone.routes.auth import _PASSKEY_CHALLENGES, _PASSKEY_CHALLENGE_TTL, build_auth_router
 from vibeone.routes.files import (
@@ -55,6 +56,7 @@ from vibeone.routes.git_diff import (
     build_git_diff_router,
 )
 from vibeone.routes.profiles import build_profiles_router
+from vibeone.routes.relay import build_relay_router
 from vibeone.routes.sessions import build_sessions_router
 from vibeone.routes.static_assets import (
     _STATIC_MEDIA_TYPES,
@@ -124,12 +126,26 @@ config.register_deferred_restart_hook(maybe_trigger_deferred_restart)
 async def lifespan(app: FastAPI):
     manager.schedule_prewarm()
     asyncio.create_task(asyncio.to_thread(cleanup_orphan_uploads))
+    if relay_bridge is not None:
+        relay_bridge.start()
     yield
+    if relay_bridge is not None:
+        await relay_bridge.stop()
     await auth_flow_manager.shutdown()
     await manager.stop()
 
 
 app = FastAPI(title="VibeOne", lifespan=lifespan)
+relay_bridge: Optional[RelayBridgeClient] = (
+    RelayBridgeClient(
+        app=app,
+        relay_url=config.VIBEONE_RELAY_URL,
+        device_id=config.VIBEONE_RELAY_DEVICE_ID,
+        auth_token=config.VIBEONE_WEB_TOKEN,
+    )
+    if config.VIBEONE_RELAY_URL
+    else None
+)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 _DEFAULT_CSP = (
@@ -228,3 +244,10 @@ _telemetry_router, _telemetry_handlers = build_telemetry_router(
 )
 app.include_router(_telemetry_router)
 globals().update(_telemetry_handlers)
+
+_relay_router, _relay_handlers = build_relay_router(
+    require_http_auth=require_http_auth,
+    get_relay_bridge=lambda: relay_bridge,
+)
+app.include_router(_relay_router)
+globals().update(_relay_handlers)

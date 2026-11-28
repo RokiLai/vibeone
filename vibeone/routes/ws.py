@@ -237,14 +237,22 @@ def build_ws_router(
                                     exclude_ws=ws,
                                 )
                             else:
-                                loaded_sid = await mgr.switch_session(
-                                    sid,
-                                    workdir=workdir,
-                                    title=title,
-                                    broadcast_all=False,
-                                    current_sid=cur_sid,
-                                    exclude_ws=ws,
-                                )
+                                # Immediately detach this WS from the previous streaming session
+                                # so in-flight deltas from the old session stop arriving while loading.
+                                manager.set_client_view(ws, mgr.current_profile, sid)
+                                try:
+                                    loaded_sid = await mgr.switch_session(
+                                        sid,
+                                        workdir=workdir,
+                                        title=title,
+                                        broadcast_all=False,
+                                        current_sid=cur_sid,
+                                        exclude_ws=ws,
+                                    )
+                                except Exception:
+                                    if cur_sid:
+                                        manager.set_client_view(ws, mgr.current_profile, cur_sid)
+                                    raise
                                 manager.set_client_view(ws, mgr.current_profile, loaded_sid)
                                 await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=loaded_sid)})
                         except Exception as exc:

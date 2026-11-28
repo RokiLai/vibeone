@@ -44,7 +44,7 @@
           limit: '200',
         });
         if (state.currentProfile) qs.set('profile', state.currentProfile);
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/sessions/${encodeURIComponent(targetSid)}/items?${qs.toString()}`,
           { credentials: 'same-origin' }
         );
@@ -143,6 +143,9 @@
       if (!sid || !state.items.length) return;
       if (_progressiveHydrateRaf !== null) return;
       if (document.getElementById('session-switch-placeholder')) return;
+      if (typeof flushStreamingMarkdownRenders === 'function') {
+        flushStreamingMarkdownRenders({ highlight: false, scroll: false });
+      }
       const nodes = Array.from(
         els.chatList.querySelectorAll(':scope > [data-item-id], :scope > details.process-group, :scope > #load-older-bar')
       );

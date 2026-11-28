@@ -107,25 +107,92 @@ class QuotaAndProfilePoolTest(unittest.IsolatedAsyncioTestCase):
                 config.REAL_HOME = orig_home
 
 
-class CredentialQuotaTest(unittest.TestCase):
-    def test_quota_uses_shared_profile_credentials(self):
-        from unittest.mock import patch
-        with patch.object(config, "read_agy_auth", return_value={"token": {"access_token": "fake-keychain-token"}}) as read:
-            self.assertEqual(quota._read_access_token("agy"), "fake-keychain-token")
-            read.assert_called_once_with("agy")
-        with patch.object(config, "read_agy_auth", return_value={}):
-            with self.assertRaisesRegex(RuntimeError, "access_token"):
-                quota._read_access_token("agy")
+class AgyCliQuotaTest(unittest.TestCase):
+    def test_parse_agy_cli_usage_json_and_epoch_reset(self) -> None:
+        payload = {
+            "conversation_id": "",
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "description": "Models within this group: Gemini 4 Neon, Gemini 4 Carbon",
+                            "buckets": [
+                                {
+                                    "id": "gemini-weekly",
+                                    "name": "Weekly Limit Remaining",
+                                    "window": "weekly",
+                                    "remaining_fraction": 0.47,
+                                    "reset_time": "2026-12-03T08:56:03Z",
+                                },
+                                {
+                                    "id": "gemini-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "window": "5h",
+                                    "remaining_fraction": 1.0,
+                                    "reset_time": "1970-01-01T00:00:00Z",
+                                },
+                            ],
+                        }
+                    ]
+                },
+            },
+        }
+        parsed = quota.parse_quota_summary(payload)
+        self.assertEqual(len(parsed), 1)
+        g = parsed[0]
+        self.assertEqual(g["name"], "Gemini Models")
+        self.assertEqual(g["members"], ["Gemini 4 Neon", "Gemini 4 Carbon"])
+        self.assertEqual([b["window"] for b in g["buckets"]], ["5h", "weekly"])
+        self.assertEqual(g["buckets"][0]["remaining"], 1.0)
+        self.assertEqual(g["buckets"][0]["reset_time"], "")
+        self.assertEqual(g["buckets"][1]["remaining"], 0.47)
+        self.assertEqual(g["buckets"][1]["reset_time"], "2026-12-03T08:56:03Z")
 
-    def test_explicit_quota_token_file_still_supported(self):
-        from unittest.mock import patch
+    def test_fetch_quota_sync_runs_official_agy_cli(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        sample_out = json.dumps(
+            {
+                "status": "SUCCESS",
+                "command": {
+                    "name": "usage",
+                    "data": {
+                        "groups": [
+                            {
+                                "name": "Gemini Models",
+                                "description": "Models within this group: Gemini 4 Neon",
+                                "buckets": [
+                                    {
+                                        "window": "5h",
+                                        "name": "Five Hour Limit Remaining",
+                                        "remaining_fraction": 0.82,
+                                        "reset_time": "2026-12-01T00:00:00Z",
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                },
+            }
+        )
+        fake_proc = MagicMock(returncode=0, stdout=sample_out, stderr="")
         with tempfile.TemporaryDirectory() as td:
-            token = pathlib.Path(td) / "token.json"
-            token.write_text('{"token":{"access_token":"fake-explicit"}}', encoding="utf-8")
-            with patch.dict(os.environ, {"AGY_OAUTH_TOKEN_FILE": str(token)}), \
-                    patch.object(config, "read_agy_auth", return_value={"token": {"access_token": "fake-profile"}}):
-                self.assertEqual(quota._read_access_token(), "fake-explicit")
-                self.assertEqual(quota._read_access_token("agy"), "fake-profile")
+            fake_home = pathlib.Path(td)
+            with patch.object(config, "resolve_agy_binary", return_value="/usr/local/bin/agy"), \
+                    patch.object(config, "ensure_profile_home", return_value=fake_home), \
+                    patch.object(config, "get_profile_token_file", return_value=fake_home / "tok"), \
+                    patch("subprocess.run", return_value=fake_proc) as run_mock:
+                res = quota._fetch_quota_sync("agy2")
+                self.assertEqual(res["profile"], "agy2")
+                self.assertEqual(res["endpoint"], "agy-cli")
+                self.assertEqual(len(res["summary"]), 1)
+                self.assertEqual(res["summary"][0]["buckets"][0]["remaining"], 0.82)
+                args, kwargs = run_mock.call_args
+                self.assertEqual(args[0], ["/usr/local/bin/agy", "-p", "/usage", "--output-format", "json"])
+                self.assertEqual(kwargs["env"]["HOME"], str(fake_home))
 
 
 if __name__ == "__main__":

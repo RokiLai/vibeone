@@ -111,7 +111,7 @@
         if (diffModalState.profile) qs.set('profile', diffModalState.profile);
         if (diffModalState.sessionId) qs.set('session_id', diffModalState.sessionId);
 
-        const res = await fetch(`/api/diff/file?${qs.toString()}`, { credentials: 'same-origin' });
+        const res = await apiFetch(`/api/diff/file?${qs.toString()}`, { credentials: 'same-origin' });
         if (res.status === 401) {
           els.diffModal.classList.add('hidden');
           showAuthOverlay();
@@ -188,7 +188,7 @@
         if (diffModalState.profile) qs.set('profile', diffModalState.profile);
         if (diffModalState.sessionId) qs.set('session_id', diffModalState.sessionId);
         const url = qs.toString() ? `/api/diff?${qs.toString()}` : '/api/diff';
-        const res = await fetch(url, { credentials: 'same-origin' });
+        const res = await apiFetch(url, { credentials: 'same-origin' });
         if (res.status === 401) {
           els.diffModal.classList.add('hidden');
           showAuthOverlay();

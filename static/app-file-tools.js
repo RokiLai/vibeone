@@ -193,7 +193,7 @@
         if (effectiveWorkdir) qs.set('workdir', effectiveWorkdir);
         if (state.currentProfile) qs.set('profile', state.currentProfile);
         if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
-        const res = await fetch(`/api/fs/file?${qs.toString()}`, { credentials: 'same-origin' });
+        const res = await apiFetch(`/api/fs/file?${qs.toString()}`, { credentials: 'same-origin' });
         if (seq !== filePreviewState.requestSeq) return;
         if (res.status === 401) {
           closeFilePreview();

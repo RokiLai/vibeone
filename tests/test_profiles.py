@@ -123,7 +123,7 @@ class KeychainAccountTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(config, "resolve_codex_binary", return_value=""):
             self.assertEqual(config.list_agy_profiles("agy"), [{
                 "name": "agy", "backend": "agy", "email": "home@example.com",
-                "logged_in": True, "is_current": True,
+                "logged_in": True, "is_current": True, "deletable": False,
             }])
         self.security.assert_called_with(
             ["/usr/bin/security", "find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"],

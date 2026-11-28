@@ -171,6 +171,7 @@
           })
         : escapeHtml(markdownText || '');
       container.innerHTML = safeHtml;
+      if (container.dataset) container.dataset.renderedLen = String((markdownText || '').length);
       decorateMarkdownLinks(container);
 
       container.querySelectorAll('pre').forEach((pre) => {
@@ -233,11 +234,24 @@
       return getDistanceFromBottom() < 90;
     }
 
+    let _chatUserTouching = false;
+    let _chatTouchStartY = 0;
+
     function scrollToBottom(force = false) {
-      if (force || state.autoScroll) {
-        els.chatScroll.scrollTop = 0;
+      if (force) {
+        if (Math.abs(els.chatScroll.scrollTop) >= 1) {
+          els.chatScroll.scrollTop = 0;
+        }
         state.lastScrollTop = 0;
+        return;
       }
+      if (!state.autoScroll || _chatUserTouching) return;
+      // column-reverse natively pins scrollTop=0 at bottom; skip redundant writes
+      // so iOS WKWebView touch/momentum scrolling is never cancelled mid-gesture.
+      if (Math.abs(els.chatScroll.scrollTop) >= 1) {
+        els.chatScroll.scrollTop = 0;
+      }
+      state.lastScrollTop = 0;
     }
 
     function withScrollAnchor(anchorEl, mutateFn) {
@@ -276,11 +290,10 @@
       const distBottom = getDistanceFromBottom();
       const scrollingUp = distBottom > state.lastScrollTop + 2;
       state.lastScrollTop = distBottom;
-      const near = distBottom < 90;
-      state.autoScroll = near;
-      if (near !== _lastNearBottom) {
-        _lastNearBottom = near;
-        els.btnScrollBottom.classList.toggle('hidden', near);
+      const nearBtn = distBottom < 90;
+      if (nearBtn !== _lastNearBottom) {
+        _lastNearBottom = nearBtn;
+        els.btnScrollBottom.classList.toggle('hidden', nearBtn);
       }
       const now = Date.now();
       const distTop = getDistanceFromTop();
@@ -298,9 +311,52 @@
       }
     }
 
+    if (typeof els.chatScroll.addEventListener === 'function') {
+      els.chatScroll.addEventListener(
+        'touchstart',
+        (e) => {
+          _chatUserTouching = true;
+          _chatTouchStartY = e.touches && e.touches[0] ? e.touches[0].clientY : 0;
+        },
+        { passive: true }
+      );
+      els.chatScroll.addEventListener(
+        'touchmove',
+        (e) => {
+          if (!_chatUserTouching || !e.touches || !e.touches[0]) return;
+          // Dragging finger downward scrolls chat UP toward older messages
+          if (e.touches[0].clientY - _chatTouchStartY > 6) {
+            state.autoScroll = false;
+          }
+        },
+        { passive: true }
+      );
+      const _endChatTouch = () => {
+        _chatUserTouching = false;
+        if (getDistanceFromBottom() < 24) state.autoScroll = true;
+      };
+      els.chatScroll.addEventListener('touchend', _endChatTouch, { passive: true });
+      els.chatScroll.addEventListener('touchcancel', _endChatTouch, { passive: true });
+      els.chatScroll.addEventListener(
+        'wheel',
+        (e) => {
+          if (e && e.deltaY < 0) state.autoScroll = false;
+        },
+        { passive: true }
+      );
+    }
+
     els.chatScroll.addEventListener(
       'scroll',
       () => {
+        const distBottom = getDistanceFromBottom();
+        if (distBottom > state.lastScrollTop + 2 && distBottom > 8) {
+          state.autoScroll = false;
+        } else if (!_chatUserTouching && distBottom < 24) {
+          state.autoScroll = true;
+        } else if (distBottom >= 90) {
+          state.autoScroll = false;
+        }
         if (_chatScrollRaf !== null) return;
         const schedule =
           typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);

@@ -67,7 +67,7 @@
       }
 
       try {
-        const res = await fetch('/api/push/config', { credentials: 'same-origin' });
+        const res = await apiFetch('/api/push/config', { credentials: 'same-origin' });
         if (res.ok) {
           const cfg = await res.json();
           pushState.backendSupported = Boolean(cfg.supported);
@@ -83,7 +83,7 @@
             // Re-sync subscription with server silently on boot
             const subJson = existingSub.toJSON();
             if (subJson?.endpoint && subJson?.keys) {
-              fetch('/api/push/subscribe', {
+              apiFetch('/api/push/subscribe', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',
@@ -117,7 +117,7 @@
           if (sub) {
             const endpoint = sub.endpoint;
             await sub.unsubscribe();
-            await fetch('/api/push/unsubscribe', {
+            await apiFetch('/api/push/unsubscribe', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'same-origin',
@@ -145,7 +145,7 @@
           applicationServerKey: urlBase64ToUint8Array(pushState.publicKey),
         });
         const subJson = sub.toJSON();
-        const res = await fetch('/api/push/subscribe', {
+        const res = await apiFetch('/api/push/subscribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -167,7 +167,7 @@
     els.btnPushToggle.addEventListener('click', togglePushSubscription);
     els.btnPushTest.addEventListener('click', async () => {
       try {
-        const res = await fetch('/api/push/test', { method: 'POST', credentials: 'same-origin' });
+        const res = await apiFetch('/api/push/test', { method: 'POST', credentials: 'same-origin' });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.sent > 0) {
           showToast('测试通知已发送，请查看系统通知栏');
@@ -209,7 +209,7 @@
         return;
       }
       try {
-        const res = await fetch('/api/auth/passkey/status', { credentials: 'same-origin' });
+        const res = await apiFetch('/api/auth/passkey/status', { credentials: 'same-origin' });
         const data = res.ok ? await res.json() : { enabled: false };
         if (data.enabled) {
           els.btnPasskeyLogin.classList.remove('hidden');
@@ -231,7 +231,7 @@
       els.btnPasskeyBind.classList.remove('hidden');
       if (els.settingsPasskeySection) els.settingsPasskeySection.classList.remove('hidden');
       try {
-        const res = await fetch('/api/auth/passkey/status', { credentials: 'same-origin' });
+        const res = await apiFetch('/api/auth/passkey/status', { credentials: 'same-origin' });
         const data = res.ok ? await res.json() : { count: 0 };
         const count = Number(data.count || 0);
         els.passkeyBindLabel.textContent = count > 0
@@ -245,7 +245,7 @@
     async function loginWithPasskey() {
       if (!supportsPasskey()) return;
       try {
-        const optRes = await fetch('/api/auth/passkey/login/options', {
+        const optRes = await apiFetch('/api/auth/passkey/login/options', {
           method: 'POST',
           credentials: 'same-origin',
         });
@@ -264,7 +264,7 @@
         const assertion = await navigator.credentials.get({ publicKey: opts });
         if (!assertion) return;
 
-        const verifyRes = await fetch('/api/auth/passkey/login/verify', {
+        const verifyRes = await apiFetch('/api/auth/passkey/login/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -297,7 +297,7 @@
         return;
       }
       try {
-        const optRes = await fetch('/api/auth/passkey/register/options', {
+        const optRes = await apiFetch('/api/auth/passkey/register/options', {
           method: 'POST',
           credentials: 'same-origin',
         });
@@ -317,7 +317,7 @@
         const cred = await navigator.credentials.create({ publicKey: opts });
         if (!cred) return;
 
-        const verifyRes = await fetch('/api/auth/passkey/register/verify', {
+        const verifyRes = await apiFetch('/api/auth/passkey/register/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -387,7 +387,7 @@
         els.btnOfflineRetry.textContent = '正在连接...';
       }
       try {
-        const res = await fetch('/api/auth/check', { credentials: 'same-origin', cache: 'no-store' });
+        const res = await apiFetch('/api/auth/check', { credentials: 'same-origin', cache: 'no-store' });
         if (res.ok) {
           state.booted = true;
           state.manualClose = false;
@@ -430,7 +430,7 @@
       const token = els.authInput.value.trim();
       if (!token) return;
       try {
-        const res = await fetch('/api/auth', {
+        const res = await apiFetch('/api/auth', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',

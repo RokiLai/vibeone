@@ -16,3 +16,4 @@ Caddyfile
 .cache/
 changes/
 logs/
+web_dist/

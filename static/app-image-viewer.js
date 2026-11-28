@@ -39,7 +39,24 @@
       const idx = Math.max(0, Math.min(state.lightboxIndex, imgs.length - 1));
       state.lightboxIndex = idx;
       resetLightboxZoom(false);
-      els.imageModalImg.src = imgs[idx];
+      const rawUrl = imgs[idx];
+      if (
+        typeof VibeTransport !== 'undefined' &&
+        VibeTransport.getMode() === 'relay' &&
+        typeof rawUrl === 'string' &&
+        (rawUrl.startsWith('/uploads/') || rawUrl.startsWith('/api/fs/file/raw'))
+      ) {
+        els.imageModalImg.src = '';
+        VibeTransport.fetchAssetBlobUrl(rawUrl)
+          .then((blobUrl) => {
+            if (state.lightboxImages[state.lightboxIndex] === rawUrl) {
+              els.imageModalImg.src = blobUrl;
+            }
+          })
+          .catch(() => {});
+      } else {
+        els.imageModalImg.src = rawUrl;
+      }
       els.imageModalCounter.textContent = `${idx + 1} / ${imgs.length}`;
       const multi = imgs.length > 1;
       els.btnImagePrev.classList.toggle('hidden', !multi || idx === 0);

@@ -156,7 +156,6 @@
       state.reconnectTimer = null;
       clearWsTimers();
 
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const saved = readSavedView();
       const wsParams = new URLSearchParams();
       const targetProfile = state.currentProfile || saved.profile;
@@ -168,11 +167,11 @@
         wsParams.set('page_id', VibeTelemetry.getPageId());
       }
       const qs = wsParams.toString();
-      const url = `${proto}//${location.host}/ws${qs ? `?${qs}` : ''}`;
+      const wsPath = `/ws${qs ? `?${qs}` : ''}`;
       els.connDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-soft-pulse shrink-0';
 
       const wsConnectStarted = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      const ws = new WebSocket(url);
+      const ws = openVibeSocket(wsPath);
       state.ws = ws;
 
       // Guard against hung CONNECTING sockets on flaky mobile networks
@@ -221,6 +220,9 @@
         } else if (msg.type === 'snapshot') {
           const snapStarted = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const snap = msg.data || {};
+          if (state.switchingToSessionId && (!snap.session_id || snap.session_id === state.switchingToSessionId)) {
+            state.switchingToSessionId = '';
+          }
           const prevSid = state.currentSessionId;
           const prevProfile = state.currentProfile;
           applyStatus(snap);
@@ -310,7 +312,7 @@
               { cat: 'perf', warnMs: 80, slowEvent: 'slow_render' }
             );
           }
-          loadSidebarSessions();
+          loadSidebarSessions(state.sessionsLoaded === false && isSidebarSessionsVisible());
           if (pushState.pendingDeepLinkSid || pushState.pendingDeepLinkProfile) {
             const targetSid = pushState.pendingDeepLinkSid;
             const targetProfile = pushState.pendingDeepLinkProfile;
@@ -325,10 +327,11 @@
         } else if (msg.type === 'status') {
           applyStatus(msg.data);
         } else if (msg.type === 'sessions_changed') {
-          loadSidebarSessions();
+          loadSidebarSessions(state.sessionsLoaded === false && isSidebarSessionsVisible());
         } else if (msg.type === 'usage') {
           applyUsage(msg.data);
         } else if (msg.type === 'item_upsert') {
+          if (state.switchingToSessionId) return;
           const it = msg.data;
           const existed = state.itemsById.has(it.id);
           state.itemsById.set(it.id, it);
@@ -338,6 +341,7 @@
           }
           createOrUpdateItemDom(it);
         } else if (msg.type === 'text_delta') {
+          if (state.switchingToSessionId) return;
           const { item_id, delta } = msg.data;
           let it = state.itemsById.get(item_id);
           if (!it) {
@@ -350,6 +354,7 @@
           }
           createOrUpdateItemDom(it);
         } else if (msg.type === 'thought_delta') {
+          if (state.switchingToSessionId) return;
           const { item_id, delta } = msg.data;
           let it = state.itemsById.get(item_id);
           if (!it) {
@@ -383,6 +388,7 @@
         } else if (msg.type === 'btw_done') {
           finishBtwCard(msg.data?.btw_id, msg.data?.text || '', msg.data?.error || '');
         } else if (msg.type === 'toast') {
+          if (msg.data?.level === 'error') state.switchingToSessionId = '';
           showToast(msg.data?.message || '', msg.data?.level === 'error');
         }
       };
@@ -393,6 +399,7 @@
 
       ws.onclose = (ev) => {
         if (state.ws !== ws) return;
+        state.switchingToSessionId = '';
         clearWsTimers();
         state.ws = null;
         els.connDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';

@@ -260,7 +260,7 @@
         if (refresh) qs.set('refresh', '1');
         if (state.currentProfile) qs.set('profile', state.currentProfile);
         const url = qs.toString() ? `/api/quota?${qs.toString()}` : '/api/quota';
-        const res = await fetch(url, { credentials: 'same-origin' });
+        const res = await apiFetch(url, { credentials: 'same-origin' });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
         const groups = Array.isArray(data.groups) ? data.groups : [];

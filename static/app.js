@@ -22,5 +22,9 @@
     window.addEventListener('resize', syncAppViewportHeight);
     window.addEventListener('orientationchange', () => setTimeout(syncAppViewportHeight, 120));
 
-    // Boot
-    checkAuthAndBoot();
+    // Boot (auto-pair if ?relay_code=... is present in URL)
+    if (typeof VibeRelayUi !== 'undefined' && typeof VibeRelayUi.maybeAutoPairFromUrl === 'function') {
+      VibeRelayUi.maybeAutoPairFromUrl().finally(() => checkAuthAndBoot());
+    } else {
+      checkAuthAndBoot();
+    }

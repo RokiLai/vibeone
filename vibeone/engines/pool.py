@@ -408,4 +408,55 @@ class ProfileManagerPool:
                 "warm": self._is_warm(target),
             }
 
+    async def delete_profile(
+        self,
+        profile: str,
+        *,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        profile = str(profile or "").strip()
+        if not profile:
+            raise ValueError("缺少账号名称")
+        if profile == self.current_profile:
+            raise ValueError("不能删除当前正在使用的账号，请先切换到其他账号")
+        config.resolve_deletable_profile_dir(profile)
+
+        prewarm = self._prewarm_tasks.pop(profile, None)
+        if prewarm is not None and not prewarm.done():
+            prewarm.cancel()
+            try:
+                await prewarm
+            except Exception:
+                pass
+
+        async with self._get_profile_lock(profile):
+            if profile == self.current_profile:
+                raise ValueError("不能删除当前正在使用的账号，请先切换到其他账号")
+            existing = self._managers.get(profile)
+            if existing is not None:
+                busy_count = sum(1 for rt in existing._runtimes.values() if rt.is_busy)
+                if busy_count > 0 and not force:
+                    return {
+                        "ok": False,
+                        "needs_confirm": True,
+                        "busy_count": busy_count,
+                        "profile": profile,
+                    }
+                try:
+                    await existing.stop()
+                except Exception as exc:
+                    logger.warning("Stopping profile %s during delete failed: %s", profile, exc)
+                if self._managers.get(profile) is existing:
+                    self._managers.pop(profile, None)
+
+            backend, deleted_dir = config.delete_profile_dir(profile)
+            quota.clear_quota_cache()
+            logger.info("Deleted profile %s (backend=%s, dir=%s)", profile, backend, deleted_dir)
+            return {
+                "ok": True,
+                "profile": profile,
+                "backend": backend,
+                "deleted_path": str(deleted_dir),
+            }
+
 

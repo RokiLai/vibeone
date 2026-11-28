@@ -15,6 +15,8 @@
           const logged = Boolean(p.logged_in);
           const isSwitching = state.switchingProfile === p.name;
           const isReloading = state.reloadingProfile === p.name;
+          const isDeleting = state.deletingProfile === p.name;
+          const canDelete = Boolean(p.deletable) && !isCur;
           const sub = logged ? (p.email || '已登录') : '未登录（点击登录）';
           const engineTag = p.backend === 'codex'
             ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
@@ -22,7 +24,10 @@
           const busyTag = p.busy_count > 0 ? '<span class="ml-1 px-1 rounded bg-indigo-500/25 text-indigo-300 text-[9px]">运行中</span>' : '';
           let rightLabel = '去登录';
           let rightClass = 'text-amber-300';
-          if (isReloading) {
+          if (isDeleting) {
+            rightLabel = '删除中...';
+            rightClass = 'text-rose-300 animate-pulse';
+          } else if (isReloading) {
             rightLabel = '重载中...';
             rightClass = 'text-blue-300 animate-pulse';
           } else if (isSwitching) {
@@ -35,7 +40,7 @@
             rightLabel = '切换';
             rightClass = p.warm ? 'text-emerald-300' : 'text-slate-400';
           }
-          const disableRow = Boolean(state.switchingProfile || state.reloadingProfile);
+          const disableRow = Boolean(state.switchingProfile || state.reloadingProfile || state.deletingProfile);
           return `
             <div class="flex items-center gap-1">
               <button
@@ -86,6 +91,20 @@
                     </button>`
                   : ''
               }
+              ${
+                canDelete
+                  ? `<button
+                      type="button"
+                      data-profile-action="delete"
+                      data-profile-name="${escapeHtml(p.name)}"
+                      ${disableRow ? 'disabled' : ''}
+                      title="删除此账号配置"
+                      class="p-1.5 rounded-lg border border-border/50 bg-bg/80 hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 active:scale-95 transition shrink-0 disabled:opacity-50"
+                    >
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
+                    </button>`
+                  : ''
+              }
             </div>`;
         })
         .join('');
@@ -119,7 +138,7 @@
       _profilesLoadInFlight = (async () => {
         try {
           const qs = state.currentProfile ? `?profile=${encodeURIComponent(state.currentProfile)}` : '';
-          const res = await fetch(`/api/profiles${qs}`, { credentials: 'same-origin' });
+          const res = await apiFetch(`/api/profiles${qs}`, { credentials: 'same-origin' });
           if (!res.ok) return;
           const data = await res.json();
           state.profiles = Array.isArray(data.profiles) ? data.profiles : [];
@@ -163,6 +182,7 @@
       state.currentProfile = targetName;
       state.currentProfileEmail = targetEmail || '';
       const cachedList = state.sessionsByProfile ? state.sessionsByProfile.get(targetName) : null;
+      state.sessionsLoaded = Boolean(cachedList);
       state.sessionsCache = cachedList ? cachedList.sessions : [];
       state.archivedSessionsCache = cachedList ? cachedList.archived : [];
       const cachedSid = state.lastSessionByProfile ? state.lastSessionByProfile.get(targetName) : '';
@@ -220,7 +240,7 @@
         showToast(`首次启动账号 ${name}，请稍候...`);
       }
       try {
-        const res = await fetch('/api/profile/switch', {
+        const res = await apiFetch('/api/profile/switch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -252,7 +272,7 @@
       renderProfileList();
       showToast(`正在热重载账号 ${name}...`);
       try {
-        const res = await fetch('/api/profile/reload', {
+        const res = await apiFetch('/api/profile/reload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -272,6 +292,48 @@
         showToast(`账号 ${name} 热重载成功`);
       } catch (err) {
         state.reloadingProfile = '';
+        renderProfileList();
+        showToast(err.message || String(err), true);
+      }
+    }
+
+    async function deleteProfile(name, force = false) {
+      if (!name || state.deletingProfile) return;
+      if (name === state.currentProfile) {
+        showToast('不能删除当前正在使用的账号，请先切换到其他账号', true);
+        return;
+      }
+      if (!force) {
+        const ok = window.confirm(
+          `确定删除账号「${name}」吗？\n将移除其独立配置目录与登录凭证（不影响其他账号及本地项目文件）。`
+        );
+        if (!ok) return;
+      }
+      state.deletingProfile = name;
+      renderProfileList();
+      try {
+        const res = await apiFetch('/api/profile/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ profile: name, force }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 409 && data.needs_confirm && !force) {
+          state.deletingProfile = '';
+          renderProfileList();
+          const okForce = window.confirm(data.detail || `账号 ${name} 有任务正在运行，确定强制删除吗？`);
+          if (okForce) await deleteProfile(name, true);
+          return;
+        }
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (state.sessionsByProfile) state.sessionsByProfile.delete(name);
+        if (state.lastSessionByProfile) state.lastSessionByProfile.delete(name);
+        state.deletingProfile = '';
+        await loadProfiles();
+        showToast(`已删除账号: ${name}`);
+      } catch (err) {
+        state.deletingProfile = '';
         renderProfileList();
         showToast(err.message || String(err), true);
       }

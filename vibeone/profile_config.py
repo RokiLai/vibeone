@@ -373,6 +373,7 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "email": email,
                 "logged_in": logged_in,
                 "is_current": entry.name == current_profile,
+                "deletable": True,
             }
         )
     if not any(p["name"] == "agy" for p in profiles):
@@ -384,6 +385,7 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "email": auth.get("id_token_email") or None,
                 "logged_in": True,
                 "is_current": current_profile in ("agy", "default"),
+                "deletable": False,
             })
     if cfg.resolve_codex_binary() or current_profile == cfg.CODEX_PROFILE_NAME:
         codex_logged, codex_email = _read_codex_auth_hint(cfg.CODEX_PROFILE_NAME)
@@ -394,6 +396,7 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "email": codex_email,
                 "logged_in": codex_logged,
                 "is_current": current_profile == cfg.CODEX_PROFILE_NAME,
+                "deletable": False,
             }
         )
     try:
@@ -411,9 +414,34 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "email": c_email,
                 "logged_in": c_logged,
                 "is_current": entry.name == current_profile,
+                "deletable": True,
             }
         )
     return profiles
+
+
+def resolve_deletable_profile_dir(profile: str) -> Tuple[str, Path]:
+    cfg = _cfg()
+    p = str(profile or "").strip()
+    if not p or p in ("default", cfg.CODEX_PROFILE_NAME) or not _is_valid_profile_name(p):
+        raise ValueError(f"系统默认账号或非法名称不可删除: {p}")
+    real_home = cfg.REAL_HOME.resolve()
+    for backend, base_dir in (("codex", cfg.CODEX_PROFILES_DIR), ("agy", cfg.AGY_PROFILES_DIR)):
+        cand = base_dir / p
+        if cand.is_dir() and not cand.is_symlink():
+            resolved = cand.resolve()
+            if resolved != real_home and resolved.parent == base_dir.resolve():
+                return backend, cand
+    raise ValueError(f"账号「{p}」不支持删除或独立配置目录不存在")
+
+
+def delete_profile_dir(profile: str) -> Tuple[str, Path]:
+    backend, target_dir = resolve_deletable_profile_dir(profile)
+    for child in list(target_dir.iterdir()):
+        if child.is_symlink():
+            child.unlink()
+    shutil.rmtree(target_dir)
+    return backend, target_dir
 
 
 def resolve_agy_binary(for_profile: Optional[str] = None) -> str:

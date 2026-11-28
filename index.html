@@ -47,6 +47,29 @@
       >
         重新连接
       </button>
+      <div class="pt-3 border-t border-border/60 text-left space-y-2">
+        <div class="text-[11px] font-medium text-slate-300">或通过 E2EE 中继配对码连接本机</div>
+        <input
+          id="offline-relay-url"
+          type="url"
+          placeholder="中继地址（默认当前域名）"
+          class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+        />
+        <div class="flex items-center gap-2">
+          <input
+            id="offline-relay-code"
+            type="text"
+            placeholder="配对码 (如 ABCD-2345)"
+            class="flex-1 min-w-0 rounded-xl border border-border bg-bg px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+          />
+          <button
+            id="btn-offline-relay-pair"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shrink-0 active:scale-95 transition"
+          >配对连接</button>
+        </div>
+        <p id="offline-relay-error" class="hidden text-[11px] text-rose-400"></p>
+      </div>
     </div>
   </div>
 

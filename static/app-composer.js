@@ -59,7 +59,7 @@
         fd.append('file', file, uploadName);
 
         try {
-          const res = await fetch('/api/upload', {
+          const res = await apiFetch('/api/upload', {
             method: 'POST',
             body: fd,
             credentials: 'same-origin',

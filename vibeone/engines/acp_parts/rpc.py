@@ -308,7 +308,12 @@ class ACPRpcMixin:
             self._append_replay_update(update)
             return
 
-        if sid and (sid in self._get_hidden_sessions() or sid in self._get_archived_sessions()):
+        rt_existing = self._runtimes.get(sid) if sid else None
+        if (
+            sid
+            and not (rt_existing and rt_existing.is_busy)
+            and (sid in self._get_hidden_sessions() or sid in self._get_archived_sessions())
+        ):
             now = time.time()
             if self.connected and (now - self._ignored_close_sent_at.get(sid, 0.0)) >= 30.0:
                 self._ignored_close_sent_at[sid] = now

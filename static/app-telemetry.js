@@ -181,15 +181,19 @@
           events: batch,
         });
 
-        if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const isDirect = typeof window === 'undefined' || !window.vibeTransport || window.vibeTransport.getMode() === 'direct';
+        if (isDirect && useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
           try {
             if (navigator.sendBeacon('/api/telemetry', new Blob([payload], { type: 'application/json' }))) return;
           } catch (_) {}
         }
 
-        if (!origFetch) return;
+        const sendFn = !isDirect && typeof window !== 'undefined' && window.vibeTransport
+          ? window.vibeTransport.apiFetch
+          : origFetch;
+        if (!sendFn) return;
         flushInFlight = true;
-        origFetch('/api/telemetry', {
+        sendFn('/api/telemetry', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-VibeOne-Client': cid },
           credentials: 'same-origin',

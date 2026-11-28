@@ -73,7 +73,7 @@
     async function pollProfileLoginStatus() {
       if (!profileLoginState.flowId) return;
       try {
-        const res = await fetch(`/api/profile/login/${encodeURIComponent(profileLoginState.flowId)}`, {
+        const res = await apiFetch(`/api/profile/login/${encodeURIComponent(profileLoginState.flowId)}`, {
           credentials: 'same-origin',
         });
         if (!res.ok) return;
@@ -110,7 +110,7 @@
       });
 
       try {
-        const res = await fetch('/api/profile/login/start', {
+        const res = await apiFetch('/api/profile/login/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -206,7 +206,7 @@
       if (modal) modal.classList.add('hidden');
       if (fid && !['succeeded', 'failed', 'cancelled'].includes(st)) {
         try {
-          await fetch(`/api/profile/login/${encodeURIComponent(fid)}/cancel`, {
+          await apiFetch(`/api/profile/login/${encodeURIComponent(fid)}/cancel`, {
             method: 'POST',
             credentials: 'same-origin',
           });
@@ -267,7 +267,7 @@
       const btn = $('btn-profile-login-submit-code');
       if (btn) btn.disabled = true;
       try {
-        const res = await fetch(`/api/profile/login/${encodeURIComponent(profileLoginState.flowId)}/submit`, {
+        const res = await apiFetch(`/api/profile/login/${encodeURIComponent(profileLoginState.flowId)}/submit`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -320,6 +320,10 @@
         const name = actionBtn.dataset.profileName;
         if (action === 'reload' && name) {
           reloadProfile(name);
+          return;
+        }
+        if (action === 'delete' && name) {
+          deleteProfile(name);
           return;
         }
         if (action === 'login' && name) {

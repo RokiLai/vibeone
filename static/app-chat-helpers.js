@@ -266,7 +266,7 @@
       const sid = state.currentSessionId;
       if (!sid || !item?.id) return item;
       const qs = state.currentProfile ? `?profile=${encodeURIComponent(state.currentProfile)}` : '';
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/sessions/${encodeURIComponent(sid)}/items/${encodeURIComponent(item.id)}${qs}`,
         { credentials: 'same-origin' }
       );

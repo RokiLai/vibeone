@@ -226,7 +226,7 @@
       state.batchBusy = true;
       renderSidebarSessions();
       try {
-        const res = await fetch('/api/sessions/archive', {
+        const res = await apiFetch('/api/sessions/archive', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -258,7 +258,7 @@
       state.batchBusy = true;
       renderSidebarSessions();
       try {
-        const res = await fetch('/api/sessions/unarchive', {
+        const res = await apiFetch('/api/sessions/unarchive', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -288,7 +288,7 @@
     async function removeSidebarSession(sessionId, title) {
       if (!confirm(`确定从侧边栏移除会话「${title}」吗？`)) return;
       try {
-        const res = await fetch('/api/session/remove', {
+        const res = await apiFetch('/api/session/remove', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -316,7 +316,7 @@
       const hint = count > 0 ? `及其下 ${count} 条会话记录` : '';
       if (!confirm(`确定从侧边栏移除目录「${dirName}」${hint}吗？\n（仅从列表移除，不会删除本地磁盘文件）`)) return;
       try {
-        const res = await fetch('/api/workspace/remove', {
+        const res = await apiFetch('/api/workspace/remove', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -383,7 +383,7 @@
           if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
           if (forceRefresh) qs.set('refresh', '1');
           const url = qs.toString() ? `/api/sessions?${qs.toString()}` : '/api/sessions';
-          const res = await fetch(url, {
+          const res = await apiFetch(url, {
             credentials: 'same-origin',
             signal: controller ? controller.signal : undefined,
           });
@@ -392,11 +392,13 @@
           if (data.current_profile && state.currentProfile && data.current_profile !== state.currentProfile) {
             return;
           }
+          const loadedProfile = data.current_profile || reqProfile;
           _sessionsLastLoadedAt = Date.now();
-          _sessionsLastLoadedProfile = reqProfile;
+          _sessionsLastLoadedProfile = loadedProfile;
+          state.sessionsLoaded = true;
           state.sessionsCache = data.sessions || [];
           state.archivedSessionsCache = data.archived_sessions || [];
-          if (reqProfile && state.sessionsByProfile) state.sessionsByProfile.set(reqProfile, { sessions: state.sessionsCache, archived: state.archivedSessionsCache });
+          if (loadedProfile && state.sessionsByProfile) state.sessionsByProfile.set(loadedProfile, { sessions: state.sessionsCache, archived: state.archivedSessionsCache });
           renderSidebarSessions();
         } catch (_) {
         } finally {
@@ -407,11 +409,8 @@
               const nextRefresh = _sessionsLoadQueuedRefresh;
               _sessionsLoadQueued = false;
               _sessionsLoadQueuedRefresh = false;
-              if (nextRefresh || isSidebarSessionsVisible()) {
-                _doLoadSidebarSessions({ forceRefresh: nextRefresh });
-              } else {
-                _sessionsDirty = true;
-              }
+              if (nextRefresh || isSidebarSessionsVisible()) _doLoadSidebarSessions({ forceRefresh: nextRefresh });
+              else _sessionsDirty = true;
             }
           }
         }
@@ -466,7 +465,7 @@
       if (_sessionSyncInFlight || state.isBusy || !state.currentSessionId) return;
       _sessionSyncInFlight = true;
       try {
-        const res = await fetch('/api/session/sync', {
+        const res = await apiFetch('/api/session/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',

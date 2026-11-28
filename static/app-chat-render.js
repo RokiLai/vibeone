@@ -24,6 +24,7 @@
 
     function flushStreamingMarkdownRenders(opts = {}) {
       const doHighlight = opts.highlight !== false;
+      const doScroll = opts.scroll !== false;
       _streamRenderJobs.forEach((job, itemId) => {
         if (job.timer) {
           clearTimeout(job.timer);
@@ -45,7 +46,7 @@
           job.dirty = false;
           job.displayedLen = fullText.length;
           renderMarkdownInto(job.body, fullText, { deferHighlight: doHighlight, skipHighlight: !doHighlight });
-          scrollToBottom();
+          if (doScroll) scrollToBottom();
         } else if (doHighlight && typeof highlightUnmarkedCodeIn === 'function') {
           highlightUnmarkedCodeIn(job.body);
         }
@@ -79,15 +80,23 @@
       const initialText = String(item.text || '');
       let job = _streamRenderJobs.get(itemId);
       if (!job) {
+        const prevRendered = Number((body.dataset && body.dataset.renderedLen) || 0);
+        const startLen =
+          prevRendered > 0 && prevRendered <= initialText.length
+            ? prevRendered
+            : initialText.length > 400
+            ? initialText.length
+            : 0;
         job = {
           item,
           body,
           dirty: false,
           turnEnded: false,
-          displayedLen: initialText.length > 400 ? initialText.length : 0,
+          displayedLen: startLen,
           charBudget: 0,
           lastTickAt: 0,
           lastRenderAt: 0,
+          minRenderGapMs: 0,
           timer: null,
           rafId: null,
           finalizeTimer: null,
@@ -154,9 +163,32 @@
           return;
         }
 
+        if (
+          typeof isSidebarOpen === 'function' &&
+          typeof isDesktopSidebarLayout === 'function' &&
+          !isDesktopSidebarLayout() &&
+          isSidebarOpen()
+        ) {
+          job.timer = setTimeout(() => {
+            job.timer = null;
+            scheduleRaf();
+          }, 120);
+          return;
+        }
+
         const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (job.minRenderGapMs > 0 && job.lastRenderAt) {
+          const sinceRender = now - job.lastRenderAt;
+          if (sinceRender < job.minRenderGapMs) {
+            job.timer = setTimeout(() => {
+              job.timer = null;
+              scheduleRaf();
+            }, Math.max(8, Math.ceil(job.minRenderGapMs - sinceRender)));
+            return;
+          }
+        }
         const rawDt = job.lastTickAt ? now - job.lastTickAt : 16;
-        const dtMs = rawDt > 0 ? Math.min(64, rawDt) : 16;
+        const dtMs = rawDt > 0 ? Math.min(80, rawDt) : 16;
         job.lastTickAt = now;
 
         if (fullText.length > STREAM_SMOOTH_MAX_LEN) {
@@ -189,11 +221,15 @@
 
         job.dirty = false;
         const reachedEnd = job.displayedLen >= fullText.length;
+        const renderStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
         renderMarkdownInto(job.body, fullText.slice(0, job.displayedLen), {
           skipHighlight: !(reachedEnd && job.turnEnded),
           deferHighlight: Boolean(reachedEnd && job.turnEnded),
         });
-        job.lastRenderAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const renderEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const renderCost = renderEnd - renderStart;
+        job.minRenderGapMs = renderCost > 10 ? Math.min(110, Math.round(renderCost * 2.2)) : 0;
+        job.lastRenderAt = renderEnd;
         scrollToBottom();
 
         if (!reachedEnd) {

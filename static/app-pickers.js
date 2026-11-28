@@ -359,7 +359,7 @@
         if (targetPath) params.set('path', targetPath);
         if (state.browseShowHidden) params.set('show_hidden', 'true');
         if (state.currentProfile) params.set('profile', state.currentProfile);
-        const res = await fetch(`/api/fs/dirs?${params.toString()}`, { credentials: 'same-origin' });
+        const res = await apiFetch(`/api/fs/dirs?${params.toString()}`, { credentials: 'same-origin' });
         if (res.status === 401) {
           closeDirModal();
           showAuthOverlay('登录已过期');

@@ -217,6 +217,9 @@ class ACPTurnsMixin:
             "ts": time.time(),
         }
         self._unmark_session_empty(sid)
+        self._unhide_session(sid)
+        self._unarchive_sessions({sid})
+        self._unhide_workdir(rt.workdir)
         self._add_or_update_item(user_item, sid=sid)
         self.store.upsert_session(sid, rt.workdir, rt.title, touch=True, profile=self.current_profile)
         await self.broadcast({"type": "item_upsert", "data": user_item}, sid=sid)

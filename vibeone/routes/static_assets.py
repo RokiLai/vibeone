@@ -1,7 +1,7 @@
 """Static assets, PWA files, index template assembly, and health check routes."""
 
 import hashlib
-import re
+import os
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
@@ -9,55 +9,33 @@ from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
 from .. import config
-
-_VENDOR_MEDIA_TYPES = {
-    "tailwind.min.css": "text/css; charset=utf-8",
-    "tailwindcss.min.js": "application/javascript",
-    "purify.min.js": "application/javascript",
-    "marked.min.js": "application/javascript",
-    "highlight.min.js": "application/javascript",
-    "github-dark.min.css": "text/css",
-}
-
-_APP_SCRIPT_FILES = (
-    "app-i18n-dict.js",
-    "app-i18n.js",
-    "app-bootstrap.js",
-    "app-telemetry.js",
-    "app-sidebar-gestures.js",
-    "app-sidebar-search.js",
-    "app-sidebar-actions.js",
-    "app-sidebar.js",
-    "app-chat-markdown.js",
-    "app-chat-helpers.js",
-    "app-chat-render.js",
-    "app-chat.js",
-    "app-pickers.js",
-    "app-websocket.js",
-    "app-auth.js",
-    "app-composer-cards.js",
-    "app-composer-slash.js",
-    "app-composer.js",
-    "app-picker-events.js",
-    "app-profiles.js",
-    "app-profile-login.js",
-    "app-settings.js",
-    "app-image-viewer.js",
-    "app-git-diff-format.js",
-    "app-git-diff.js",
-    "app-file-tools.js",
-    "app.js",
+from ..web_build import (
+    VENDOR_MEDIA_TYPES,
+    build_app_js_bundle_bytes,
+    load_app_script_files,
+    render_index_html_from_source,
 )
+
+_VENDOR_MEDIA_TYPES = dict(VENDOR_MEDIA_TYPES)
+_APP_SCRIPT_FILES = load_app_script_files(config.BASE_DIR)
 
 _STATIC_MEDIA_TYPES = {
     "app.css": "text/css; charset=utf-8",
     **{name: "application/javascript; charset=utf-8" for name in _APP_SCRIPT_FILES},
 }
 
-_INCLUDE_RE = re.compile(r"<!--\s*INCLUDE:([A-Za-z0-9_.-]+\.html)\s*-->")
-
 _BUNDLE_CACHE: Dict[str, Any] = {"sig": None, "bytes": b"", "hash": ""}
 _FILE_HASH_CACHE: Dict[str, Tuple[Tuple[int, int], str]] = {}
+
+
+def _resolve_web_dist_dir() -> Optional[Path]:
+    raw = os.environ.get("VIBEONE_WEB_DIST_DIR", "").strip()
+    if not raw:
+        return None
+    dist_dir = Path(raw).expanduser().resolve()
+    if (dist_dir / "index.html").is_file():
+        return dist_dir
+    return None
 
 
 def _file_version_hash(path: Path) -> str:
@@ -76,19 +54,20 @@ def _file_version_hash(path: Path) -> str:
 
 
 def get_app_js_bundle() -> Tuple[bytes, str]:
+    dist_dir = _resolve_web_dist_dir()
+    if dist_dir is not None:
+        dist_bundle = dist_dir / "static" / "app.bundle.js"
+        if dist_bundle.is_file():
+            raw = dist_bundle.read_bytes()
+            return raw, _file_version_hash(dist_bundle)
+
     static_dir = config.BASE_DIR / "static"
     paths = [static_dir / name for name in _APP_SCRIPT_FILES]
     sig = tuple((p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
     if _BUNDLE_CACHE["sig"] == sig and _BUNDLE_CACHE["bytes"]:
         return _BUNDLE_CACHE["bytes"], _BUNDLE_CACHE["hash"]
 
-    parts = []
-    for name, path in zip(_APP_SCRIPT_FILES, paths):
-        parts.append(f"/* === {name} === */\n")
-        parts.append(path.read_text(encoding="utf-8"))
-        parts.append("\n;\n")
-    raw = "".join(parts).encode("utf-8")
-    digest = hashlib.sha256(raw).hexdigest()[:12]
+    raw, digest = build_app_js_bundle_bytes(config.BASE_DIR, _APP_SCRIPT_FILES)
     _BUNDLE_CACHE["sig"] = sig
     _BUNDLE_CACHE["bytes"] = raw
     _BUNDLE_CACHE["hash"] = digest
@@ -96,25 +75,21 @@ def get_app_js_bundle() -> Tuple[bytes, str]:
 
 
 def render_index_html() -> str:
-    index_path = config.BASE_DIR / "index.html"
-    content = index_path.read_text(encoding="utf-8")
-    templates_dir = (config.BASE_DIR / "templates").resolve()
+    dist_dir = _resolve_web_dist_dir()
+    if dist_dir is not None:
+        return (dist_dir / "index.html").read_text(encoding="utf-8")
 
-    def _replace(match: re.Match) -> str:
-        name = match.group(1)
-        part = (templates_dir / name).resolve()
-        if part.parent != templates_dir or not part.is_file():
-            return match.group(0)
-        return part.read_text(encoding="utf-8")
-
-    html = _INCLUDE_RE.sub(_replace, content)
     _, bundle_v = get_app_js_bundle()
     app_css_v = _file_version_hash(config.BASE_DIR / "static" / "app.css")
     tw_css_v = _file_version_hash(config.BASE_DIR / "vendor" / "tailwind.min.css")
-    html = html.replace("__APP_BUNDLE_V__", bundle_v)
-    html = html.replace("__APP_CSS_V__", app_css_v)
-    html = html.replace("__TAILWIND_CSS_V__", tw_css_v)
-    return html
+    return render_index_html_from_source(config.BASE_DIR, bundle_v, app_css_v, tw_css_v)
+
+
+def _asset_path(dist_rel: str, src_rel: str) -> Path:
+    dist_dir = _resolve_web_dist_dir()
+    if dist_dir is not None:
+        return dist_dir / dist_rel
+    return config.BASE_DIR / src_rel
 
 
 def build_static_assets_router(
@@ -129,46 +104,66 @@ def build_static_assets_router(
     @router.get("/sw.js")
     async def serve_service_worker():
         return FileResponse(
-            config.BASE_DIR / "sw.js",
+            _asset_path("sw.js", "sw.js"),
             media_type="application/javascript",
             headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
         )
 
     @router.get("/manifest.json")
     async def serve_manifest():
-        return FileResponse(config.BASE_DIR / "manifest.json", media_type="application/manifest+json")
+        return FileResponse(
+            _asset_path("manifest.json", "manifest.json"),
+            media_type="application/manifest+json",
+        )
 
     @router.get("/apple-touch-icon.png")
     async def serve_apple_touch_icon():
-        return FileResponse(config.BASE_DIR / "icons" / "apple-touch-icon.png", media_type="image/png")
+        return FileResponse(
+            _asset_path("apple-touch-icon.png", "icons/apple-touch-icon.png"),
+            media_type="image/png",
+        )
 
     @router.get("/icon-192.png")
     async def serve_icon_192():
-        return FileResponse(config.BASE_DIR / "icons" / "icon-192.png", media_type="image/png")
+        return FileResponse(
+            _asset_path("icon-192.png", "icons/icon-192.png"),
+            media_type="image/png",
+        )
 
     @router.get("/icon-512.png")
     async def serve_icon_512():
-        return FileResponse(config.BASE_DIR / "icons" / "icon-512.png", media_type="image/png")
+        return FileResponse(
+            _asset_path("icon-512.png", "icons/icon-512.png"),
+            media_type="image/png",
+        )
 
     @router.get("/favicon.png")
     @router.get("/favicon.ico")
     async def serve_favicon():
-        return FileResponse(config.BASE_DIR / "icons" / "favicon.png", media_type="image/png")
+        return FileResponse(
+            _asset_path("favicon.png", "icons/favicon.png"),
+            media_type="image/png",
+        )
 
     @router.get("/icon.svg")
     async def serve_icon():
-        svg_path = config.BASE_DIR / "icons" / "icon.svg"
+        svg_path = _asset_path("icon.svg", "icons/icon.svg")
         if svg_path.is_file():
             return FileResponse(svg_path, media_type="image/svg+xml")
-        return FileResponse(config.BASE_DIR / "icons" / "icon-512.png", media_type="image/png")
+        return FileResponse(
+            _asset_path("icon-512.png", "icons/icon-512.png"),
+            media_type="image/png",
+        )
 
     @router.get("/vendor/{filename}")
     async def serve_vendor_asset(filename: str, v: Optional[str] = None):
         media_type = _VENDOR_MEDIA_TYPES.get(filename)
         if not media_type:
             raise HTTPException(status_code=404, detail="Vendor asset not found")
-        path = (config.BASE_DIR / "vendor" / filename).resolve()
-        if not path.is_file() or path.parent != (config.BASE_DIR / "vendor").resolve():
+        dist_dir = _resolve_web_dist_dir()
+        vendor_root = ((dist_dir or config.BASE_DIR) / "vendor").resolve()
+        path = (vendor_root / filename).resolve()
+        if not path.is_file() or path.parent != vendor_root:
             raise HTTPException(status_code=404, detail="Vendor asset not found")
         cache_ctrl = (
             "public, max-age=31536000, immutable"
@@ -200,8 +195,10 @@ def build_static_assets_router(
         media_type = _STATIC_MEDIA_TYPES.get(filename)
         if not media_type:
             raise HTTPException(status_code=404, detail="Static asset not found")
-        path = (config.BASE_DIR / "static" / filename).resolve()
-        if not path.is_file() or path.parent != (config.BASE_DIR / "static").resolve():
+        dist_dir = _resolve_web_dist_dir()
+        static_root = ((dist_dir or config.BASE_DIR) / "static").resolve()
+        path = (static_root / filename).resolve()
+        if not path.is_file() or path.parent != static_root:
             raise HTTPException(status_code=404, detail="Static asset not found")
         cache_ctrl = (
             "public, max-age=31536000, immutable"

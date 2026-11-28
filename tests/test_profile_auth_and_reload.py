@@ -232,6 +232,62 @@ sys.exit(0)
             self.assertTrue(listed["codex2"]["is_current"])
             pool.reload_profile.assert_awaited_once_with("codex2", force=True)
 
+    async def test_delete_isolated_agy_and_codex_profiles_preserves_symlink_targets(self):
+        real_ssh = self.tmp_path / ".ssh"
+        real_ssh.mkdir()
+        (real_ssh / "id_test").write_text("keep-me", encoding="utf-8")
+        real_skills = self.tmp_path / ".codex" / "skills"
+        real_skills.mkdir(parents=True)
+        (real_skills / "demo.txt").write_text("keep-skill", encoding="utf-8")
+
+        agy_test = self.profiles_dir / "agy_tmp"
+        agy_test.mkdir()
+        (agy_test / ".ssh").symlink_to(real_ssh)
+        codex_profiles_dir = self.tmp_path / "codex_profiles"
+        codex_test = codex_profiles_dir / "codex_tmp"
+        codex_test.mkdir(parents=True)
+        (codex_test / "skills").symlink_to(real_skills)
+
+        pool = ProfileManagerPool(str(self.tmp_path), self.store)
+        pool.current_profile = "agy_test"
+        busy_rt = mock.MagicMock(is_busy=True)
+        fake_mgr = mock.MagicMock(_runtimes={"s1": busy_rt})
+        fake_mgr.stop = mock.AsyncMock()
+        pool._managers["agy_tmp"] = fake_mgr
+
+        with mock.patch.object(config, "AGY_PROFILES_DIR", self.profiles_dir), \
+             mock.patch.object(config, "CODEX_PROFILES_DIR", codex_profiles_dir), \
+             mock.patch.object(config, "REAL_HOME", self.tmp_path):
+            listed = {p["name"]: p for p in config.list_agy_profiles("agy_test")}
+            self.assertTrue(listed["agy_tmp"]["deletable"])
+            self.assertTrue(listed["codex_tmp"]["deletable"])
+            if "codex" in listed:
+                self.assertFalse(listed["codex"]["deletable"])
+
+            with self.assertRaises(ValueError):
+                await pool.delete_profile("agy_test")
+            with self.assertRaises(ValueError):
+                await pool.delete_profile("codex")
+
+            confirm = await pool.delete_profile("agy_tmp", force=False)
+            self.assertFalse(confirm["ok"])
+            self.assertTrue(confirm["needs_confirm"])
+            self.assertTrue(agy_test.exists())
+
+            res_agy = await pool.delete_profile("agy_tmp", force=True)
+            self.assertTrue(res_agy["ok"])
+            self.assertEqual(res_agy["backend"], "agy")
+            self.assertFalse(agy_test.exists())
+            self.assertTrue((real_ssh / "id_test").is_file())
+            fake_mgr.stop.assert_awaited_once()
+            self.assertNotIn("agy_tmp", pool._managers)
+
+            res_codex = await pool.delete_profile("codex_tmp")
+            self.assertTrue(res_codex["ok"])
+            self.assertEqual(res_codex["backend"], "codex")
+            self.assertFalse(codex_test.exists())
+            self.assertTrue((real_skills / "demo.txt").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

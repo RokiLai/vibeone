@@ -98,7 +98,7 @@
           const qs = new URLSearchParams({ q: rawQ, scope: 'active', limit: '50' });
           if (reqProfile) qs.set('profile', reqProfile);
           if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
-          const res = await fetch(`/api/sessions/search?${qs.toString()}`, {
+          const res = await apiFetch(`/api/sessions/search?${qs.toString()}`, {
             credentials: 'same-origin',
             signal: ctrl.signal,
           });
@@ -154,7 +154,7 @@
         try {
           const qs = new URLSearchParams({ q: rawQ, scope: 'archived', limit: '50' });
           if (reqProfile) qs.set('profile', reqProfile);
-          const res = await fetch(`/api/sessions/search?${qs.toString()}`, {
+          const res = await apiFetch(`/api/sessions/search?${qs.toString()}`, {
             credentials: 'same-origin',
             signal: ctrl.signal,
           });

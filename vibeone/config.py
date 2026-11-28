@@ -21,6 +21,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 UPLOADS_DIR = BASE_DIR / "uploads"
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 CODEX_MODEL_CACHE_DIR = BASE_DIR / ".cache" / "codex_models"
+RELAY_IDENTITY_PATH = BASE_DIR / ".cache" / "relay_identity.json"
+VIBEONE_RELAY_URL = os.environ.get("VIBEONE_RELAY_URL", "").strip()
+VIBEONE_RELAY_DEVICE_ID = os.environ.get("VIBEONE_RELAY_DEVICE_ID", "").strip()
 LEGACY_DB_PATH = BASE_DIR / "agy_web.db"
 _ENV_DB_PATH = os.environ.get("VIBEONE_DB_PATH", "").strip()
 if _ENV_DB_PATH:
@@ -99,6 +102,7 @@ from .profile_config import (  # noqa: E402
     _read_codex_auth_hint,
     _sync_shared_agy_skills_config,
     _unwrap_native_codex_binary,
+    delete_profile_dir,
     ensure_codex_home,
     ensure_profile_home,
     get_codex_account_cache_key,
@@ -110,6 +114,7 @@ from .profile_config import (  # noqa: E402
     resolve_agy_binary,
     resolve_codex_binary,
     resolve_codex_home,
+    resolve_deletable_profile_dir,
     resolve_profile_home,
 )
 

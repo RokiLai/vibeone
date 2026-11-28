@@ -86,6 +86,12 @@ class CodexSessionsMixin:
         viewed_sids = self._viewed_session_ids()
         if cur_sid:
             viewed_sids.add(cur_sid)
+        active_runtime_sids = {
+            s
+            for s, rt in self._runtimes.items()
+            if rt and (rt.is_busy or rt.pending_permissions)
+        }
+        visible_override = viewed_sids | active_runtime_sids
         merged: Dict[str, Dict[str, Any]] = {}
         inode_to_cwd: Dict[Tuple[int, int], str] = {}
         cwd_to_inode: Dict[str, Optional[Tuple[int, int]]] = {}
@@ -123,9 +129,9 @@ class CodexSessionsMixin:
             item_count = int(row["item_count"] or 0)
             rt = self._runtimes.get(sid)
             if (
-                sid not in viewed_sids
+                sid not in visible_override
                 and sid not in archived_map
-                and not (rt and rt.is_busy)
+                and not (rt and (rt.is_busy or rt.pending_permissions or rt.items))
                 and (item_count == 0 or sid in empty_tracked)
             ):
                 if item_count == 0:
@@ -135,9 +141,9 @@ class CodexSessionsMixin:
                     reclaimed_sids.add(sid)
                     continue
                 self._unmark_session_empty(sid)
-            if not include_archived and sid in archived_map:
+            if not include_archived and sid in archived_map and sid not in active_runtime_sids:
                 continue
-            if sid not in viewed_sids and (sid in hidden or is_hidden_dir(cwd, cwd_to_inode.get(cwd))):
+            if sid not in visible_override and (sid in hidden or is_hidden_dir(cwd, cwd_to_inode.get(cwd))):
                 continue
             merged[sid] = {
                 "session_id": sid,
@@ -150,11 +156,9 @@ class CodexSessionsMixin:
             }
 
         sessions_with_items = self.store.get_sessions_with_items()
-        stale_empty = {
-            s
-            for s in empty_tracked
-            if s not in viewed_sids and s not in sessions_with_items and s not in archived_map
-        }
+        stale_empty = self._find_stale_empty_sessions(
+            empty_tracked, visible_override, sessions_with_items, archived_map
+        )
         reclaimed_sids.update(stale_empty)
         if reclaimed_sids:
             self._add_hidden_sessions(reclaimed_sids)
@@ -174,10 +178,10 @@ class CodexSessionsMixin:
                     continue
                 raw_cwd = str(t.get("cwd") or "").strip() or self.workdir
                 cwd = resolve_group_cwd(raw_cwd)
-                if not include_archived and sid in archived_map:
+                if not include_archived and sid in archived_map and sid not in active_runtime_sids:
                     merged.pop(sid, None)
                     continue
-                if sid not in viewed_sids and (sid in hidden or is_hidden_dir(cwd, cwd_to_inode.get(cwd))):
+                if sid not in visible_override and (sid in hidden or is_hidden_dir(cwd, cwd_to_inode.get(cwd))):
                     merged.pop(sid, None)
                     continue
                 title = str(t.get("name") or t.get("preview") or "").strip()
@@ -212,6 +216,23 @@ class CodexSessionsMixin:
         except Exception as exc:
             logger.warning("Codex thread/list failed: %s", str(exc) or type(exc).__name__)
 
+        for sid in active_runtime_sids:
+            if sid in merged or sid in self._btw_sessions:
+                continue
+            rt = self._runtimes.get(sid)
+            if not rt:
+                continue
+            cwd = resolve_group_cwd(rt.workdir or self.workdir)
+            merged[sid] = {
+                "session_id": sid,
+                "cwd": cwd,
+                "dir_name": Path(cwd).name or cwd,
+                "title": rt.title or "新会话",
+                "updated_at": float(rt.items[-1].get("ts") or 0.0) if rt.items else time.time(),
+                "has_local_history": bool(rt.items) or (sid in sessions_with_items),
+                "is_current": sid == cur_sid,
+            }
+
         items = list(merged.values())
         for it in items:
             sid = it["session_id"]
@@ -220,7 +241,7 @@ class CodexSessionsMixin:
             it["is_busy"] = bool(rt and rt.is_busy)
             it["pending_permissions"] = len(rt.pending_permissions) if rt else 0
             it["queued_count"] = len(rt.queued_prompts) if rt else 0
-            it["is_archived"] = sid in archived_map
+            it["is_archived"] = (sid in archived_map) and (sid not in active_runtime_sids)
             it["archived_at"] = float(archived_map.get(sid, 0.0))
         items.sort(
             key=lambda x: (

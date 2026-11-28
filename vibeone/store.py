@@ -152,7 +152,7 @@ class SessionStore(StoreAuthMixin, StoreSearchMixin):
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         row = self._conn.execute(
-            "SELECT session_id, workdir, title, created_at, updated_at FROM sessions WHERE session_id = ?",
+            "SELECT session_id, workdir, title, created_at, updated_at, profile FROM sessions WHERE session_id = ?",
             (session_id,),
         ).fetchone()
         if not row:
@@ -163,6 +163,7 @@ class SessionStore(StoreAuthMixin, StoreSearchMixin):
             "title": row[2],
             "created_at": row[3],
             "updated_at": row[4],
+            "profile": row[5],
         }
 
     def list_sessions(self, limit: int = 100, profile: Optional[str] = None) -> List[Dict[str, Any]]:

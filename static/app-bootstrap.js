@@ -41,6 +41,7 @@
       slashActiveIdx: 0,
       selectedModelGroupKey: null,
       sessionsCache: [],
+      sessionsLoaded: false,
       archivedSessionsCache: [],
       sessionsByProfile: new Map(),
       lastSessionByProfile: new Map(),

@@ -52,12 +52,54 @@ class ACPVisibilityMixin:
         if not sid:
             return False
         rt = self._runtimes.get(sid)
-        if rt and rt.is_busy:
+        if rt and (rt.is_busy or rt.pending_permissions):
             return False
         if self.store.count_items(sid) > 0 or (rt and len(rt.items) > 0):
             self._unmark_session_empty(sid)
             return False
         return True
+
+    def _find_stale_empty_sessions(
+        self,
+        empty_tracked: Set[str],
+        viewed_sids: Set[str],
+        sessions_with_items: Set[str],
+        archived_map: Dict[str, float],
+    ) -> Set[str]:
+        """Return only empty sessions safe for this profile to reclaim (never another profile's)."""
+        if not empty_tracked:
+            return set()
+        protected: Set[str] = set(viewed_sids) | set(sessions_with_items) | set(archived_map.keys())
+        if self._client_views is not None:
+            for ws in list(self.clients):
+                view = self._client_views.get(ws)
+                vsid = str((view or {}).get("session_id") or "").strip()
+                if vsid:
+                    protected.add(vsid)
+        active_by_profile = self.store.get_meta("active_sessions_by_profile", {})
+        if isinstance(active_by_profile, dict):
+            for prof, asid in active_by_profile.items():
+                clean_asid = str(asid or "").strip()
+                if clean_asid and str(prof or "") != self.current_profile:
+                    protected.add(clean_asid)
+        if self.current_profile != config.DEFAULT_AGY_PROFILE:
+            default_asid = str(self.store.get_meta("active_session_id") or "").strip()
+            if default_asid:
+                protected.add(default_asid)
+        stale: Set[str] = set()
+        for sid in empty_tracked:
+            if sid in protected:
+                continue
+            rt = self._runtimes.get(sid)
+            if rt and (rt.is_busy or rt.pending_permissions or rt.items):
+                continue
+            stored = self.store.get_session(sid)
+            if stored:
+                stored_prof = str(stored.get("profile") or "").strip()
+                if stored_prof and stored_prof != self.current_profile:
+                    continue
+            stale.add(sid)
+        return stale
 
     def _is_current_session_empty(self) -> bool:
         return self._is_session_empty(self.session_id)

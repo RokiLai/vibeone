@@ -215,12 +215,23 @@ class CodexProtocolMixin:
                     fut.set_exception(RuntimeError(str(err_obj.get("message") or "Codex error")))
             return
 
+        rt_existing = self._runtimes.get(sid) if sid else None
         if sid and (sid in self._get_hidden_sessions() or sid in self._get_archived_sessions()):
-            now = time.time()
-            if self.connected and (now - self._ignored_close_sent_at.get(sid, 0.0)) >= 30.0:
-                self._ignored_close_sent_at[sid] = now
-                asyncio.create_task(self._close_background_session(sid))
-            return
+            fut = self._turn_futures.get(sid)
+            if fut and not fut.done():
+                if method == "turn/completed":
+                    fut.set_result(params.get("turn") or {})
+                    return
+                if method == "error" and not params.get("willRetry"):
+                    err_obj = params.get("error") or {}
+                    fut.set_exception(RuntimeError(str(err_obj.get("message") or "Codex error")))
+                    return
+            if not (rt_existing and rt_existing.is_busy):
+                now = time.time()
+                if self.connected and (now - self._ignored_close_sent_at.get(sid, 0.0)) >= 30.0:
+                    self._ignored_close_sent_at[sid] = now
+                    asyncio.create_task(self._close_background_session(sid))
+                return
 
         rt = self._get_or_create_runtime(sid) if sid else None
         target_sid = sid or None

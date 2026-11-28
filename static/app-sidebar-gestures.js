@@ -25,7 +25,7 @@
       clearSidebarInlineStyles();
       els.sidebar.classList.remove('-translate-x-full');
       els.sidebarBackdrop.classList.remove('hidden');
-      loadSidebarSessions(false, { onlyIfStale: true });
+      loadSidebarSessions(state.sessionsLoaded === false, { onlyIfStale: true });
     }
 
     function closeSidebar() {
@@ -56,7 +56,7 @@
           els.sidebarBackdrop.style.transition = '';
           els.sidebarBackdrop.style.opacity = '';
         }, 210);
-        loadSidebarSessions(false, { onlyIfStale: true });
+        loadSidebarSessions(state.sessionsLoaded === false, { onlyIfStale: true });
       } else {
         els.sidebar.classList.add('-translate-x-full');
         els.sidebarBackdrop.style.opacity = '0';

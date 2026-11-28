@@ -46,7 +46,7 @@
       if (!token) {
         if (els.settingsTokenAction) els.settingsTokenAction.textContent = '获取中...';
         try {
-          const res = await fetch('/api/auth/token', {
+          const res = await apiFetch('/api/auth/token', {
             credentials: 'same-origin',
             cache: 'no-store',
           });
@@ -153,7 +153,7 @@
       clearTimeout(state.reconnectTimer);
       state.reconnectTimer = null;
       clearWsTimers();
-      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+      await apiFetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
       if (state.ws) {
         try { state.ws.close(); } catch (_) {}
         state.ws = null;

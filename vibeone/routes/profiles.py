@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from .. import config, quota
 from ..schemas import (
+    DeleteProfileRequest,
     PushSubscribeRequest,
     PushUnsubscribeRequest,
     ReloadProfileRequest,
@@ -119,6 +120,23 @@ def build_profiles_router(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @router.post("/api/profile/delete")
+    async def delete_profile_api(body: DeleteProfileRequest, _token: str = Depends(require_http_auth)):
+        try:
+            await get_auth_flow_manager()._cancel_active_for_profile(body.profile)
+            res = await get_manager().delete_profile(body.profile, force=body.force)
+            if not res.get("ok") and res.get("needs_confirm"):
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "detail": f"账号 {body.profile} 当前有 {res['busy_count']} 个任务正在运行，删除将中断它们",
+                        **res,
+                    },
+                )
+            return res
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @router.post("/api/profile/login/start")
     async def start_profile_login_api(body: StartProfileLoginRequest, _token: str = Depends(require_http_auth)):
         try:
@@ -209,47 +227,25 @@ def build_profiles_router(
             quota._quota_cache.update(ts=now, data=data)
             return {**data, "cached": False}
 
-        profiles = [
-            p for p in config.list_agy_profiles(target_profile)
-            if p.get("logged_in") and not config.is_codex_profile(p["name"])
-        ]
-        if not profiles:
-            profiles = [{"name": target_profile, "email": target_mgr._current_profile_email(), "is_current": True}]
-        profiles.sort(key=lambda p: (not p.get("is_current"), p["name"]))
-
-        async def _query_one(p: Dict[str, Any]) -> Dict[str, Any]:
-            pname = p["name"]
-            try:
-                q = await asyncio.to_thread(quota._fetch_quota_sync, pname)
-                return {
-                    "profile": pname,
-                    "email": p.get("email"),
-                    "is_current": pname == target_profile,
-                    "endpoint": q.get("endpoint"),
-                    "summary": q.get("summary", []),
-                    "groups": q.get("groups", []),
-                }
-            except Exception as exc:
-                return {
-                    "profile": pname,
-                    "email": p.get("email"),
-                    "is_current": pname == target_profile,
-                    "error": str(exc),
-                    "summary": [],
-                    "groups": [],
-                }
-
-        accounts = await asyncio.gather(*[_query_one(p) for p in profiles])
-        cur = next((a for a in accounts if a.get("is_current")), accounts[0])
-        if cur.get("error") and all(a.get("error") for a in accounts):
-            raise HTTPException(status_code=502, detail=f"余量查询失败: {cur['error']}")
+        try:
+            q = await asyncio.to_thread(quota._fetch_quota_sync, target_profile)
+            cur = {
+                "profile": target_profile,
+                "email": target_mgr._current_profile_email(),
+                "is_current": True,
+                "endpoint": q.get("endpoint", "agy-cli"),
+                "summary": q.get("summary", []),
+                "groups": q.get("groups", []),
+            }
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"余量查询失败: {str(exc) or type(exc).__name__}")
 
         data = {
             "profile": target_profile,
             "endpoint": cur.get("endpoint", ""),
             "summary": cur.get("summary", []),
             "groups": cur.get("groups", []),
-            "accounts": accounts,
+            "accounts": [cur],
             "fetched_at": now,
         }
         quota._quota_cache.update(ts=now, data=data)
@@ -263,6 +259,7 @@ def build_profiles_router(
         "get_profiles": get_profiles,
         "switch_profile_api": switch_profile_api,
         "reload_profile_api": reload_profile_api,
+        "delete_profile_api": delete_profile_api,
         "start_profile_login_api": start_profile_login_api,
         "get_profile_login_api": get_profile_login_api,
         "submit_profile_login_code_api": submit_profile_login_code_api,

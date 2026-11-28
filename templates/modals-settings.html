@@ -136,6 +136,52 @@
           </div>
         </div>
 
+        <!-- Remote E2EE Relay Connection -->
+        <div class="pt-3 border-t border-border/60 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-slate-200">远程中继 (E2EE Relay)</span>
+            <span id="relay-mode-badge" class="px-2 py-0.5 rounded-full text-[11px] bg-slate-700/60 text-slate-300 border border-border">本地直连 (Direct)</span>
+          </div>
+          <div class="space-y-1.5">
+            <input
+              id="relay-url-input"
+              type="url"
+              placeholder="中继服务地址，如 https://relay.example.com"
+              class="w-full rounded-xl border border-border bg-bg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+            />
+            <div class="flex items-center gap-1.5">
+              <input
+                id="relay-code-input"
+                type="text"
+                placeholder="输入配对码 (如 ABCD-2345)"
+                class="flex-1 min-w-0 rounded-xl border border-border bg-bg px-3 py-1.5 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                id="btn-relay-pair"
+                type="button"
+                class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shrink-0 active:scale-95 transition"
+              >配对连接</button>
+            </div>
+            <button
+              id="btn-relay-disconnect"
+              type="button"
+              class="hidden w-full px-3 py-1.5 rounded-xl border border-border bg-bg hover:bg-card text-xs text-slate-300 transition"
+            >切回本地直连模式</button>
+          </div>
+          <div id="relay-host-box" class="hidden rounded-xl border border-border/70 bg-bg/60 p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-[11px] text-slate-400">本机配对码：<code id="relay-host-pair-code" class="text-emerald-300 font-bold select-all">----</code></div>
+              <button
+                id="btn-relay-refresh-code"
+                type="button"
+                class="px-2 py-1 rounded-lg border border-border bg-card hover:bg-slate-700/60 text-[11px] text-slate-200"
+              >刷新</button>
+            </div>
+            <div class="text-[10px] text-slate-500">设备 ID：<code id="relay-host-device-id" class="select-all">-</code></div>
+            <div id="relay-clients-list" class="space-y-1.5"></div>
+          </div>
+        </div>
+
         <!-- Account / Logout -->
         <div class="pt-3 border-t border-border/60 space-y-2">
           <div class="text-xs font-medium text-slate-200">账号</div>
