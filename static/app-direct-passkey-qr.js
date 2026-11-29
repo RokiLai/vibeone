@@ -104,6 +104,90 @@
         }
       }
 
+      function resolvePublicUrl() {
+        const input = byId('direct-public-url-input');
+        let pubUrl = (input?.value || '').trim();
+        if (!pubUrl) {
+          try { pubUrl = (localStorage.getItem(STORAGE_KEY) || '').trim(); } catch (_) {}
+        }
+        if (!pubUrl && typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname)) {
+          pubUrl = location.origin;
+        }
+        return pubUrl.replace(/\/+$/, '');
+      }
+
+      async function bindHere() {
+        const input = byId('direct-public-url-input');
+        const btn = byId('btn-direct-passkey-bind-here');
+        const pubUrl = resolvePublicUrl();
+        if (!pubUrl) {
+          if (typeof showToast === 'function') showToast('请先输入公网直连地址（如 https://agy.rokilai.online）', true);
+          if (input) input.focus();
+          return;
+        }
+        try { localStorage.setItem(STORAGE_KEY, pubUrl); } catch (_) {}
+        if (btn) btn.disabled = true;
+        try {
+          const curOrigin = typeof location !== 'undefined' ? location.origin.replace(/\/+$/, '') : '';
+          if (curOrigin !== pubUrl) {
+            const res = await apiFetch('/api/auth/passkey/bind-qr', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ public_url: pubUrl }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.bind_url) throw new Error(data.detail || '生成绑定链接失败');
+            const win = typeof window !== 'undefined' ? window.open(data.bind_url, '_blank', 'noopener') : null;
+            if (!win && typeof location !== 'undefined') location.href = data.bind_url;
+            if (typeof showToast === 'function') showToast('已打开公网直连绑定页面，请在新页面点击创建 Passkey');
+            return;
+          }
+          if (typeof supportsPasskey !== 'function' || !supportsPasskey()) {
+            if (typeof showToast === 'function') showToast('当前环境不支持 Passkey（需 HTTPS 域名）', true);
+            return;
+          }
+          const optRes = await apiFetch('/api/auth/passkey/register/options', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({}),
+          });
+          const opts = await optRes.json().catch(() => ({}));
+          if (!optRes.ok) throw new Error(opts.detail || '获取 Passkey 注册参数失败');
+          opts.challenge = b64urlToBuf(opts.challenge);
+          opts.user.id = b64urlToBuf(opts.user.id);
+          if (Array.isArray(opts.excludeCredentials)) {
+            opts.excludeCredentials = opts.excludeCredentials.map((c) => ({ ...c, id: b64urlToBuf(c.id) }));
+          }
+          const cred = await navigator.credentials.create({ publicKey: opts });
+          if (!cred) return;
+          const verRes = await apiFetch('/api/auth/passkey/register/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              id: cred.id,
+              attestationObject: bufToB64url(cred.response.attestationObject),
+              clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+              label: navigator.platform || 'Public Passkey',
+            }),
+          });
+          const verData = await verRes.json().catch(() => ({}));
+          if (!verRes.ok) throw new Error(verData.detail || '绑定 Passkey 失败');
+          if (typeof showToast === 'function') showToast('公网直连 Passkey 绑定成功！');
+        } catch (err) {
+          if (err && err.name === 'NotAllowedError') return;
+          if (err && err.name === 'InvalidStateError') {
+            if (typeof showToast === 'function') showToast('当前设备已绑定过此 Passkey');
+            return;
+          }
+          if (typeof showToast === 'function') showToast(err?.message || '绑定 Passkey 失败', true);
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
       function initBindFromUrlIfPresent() {
         if (typeof location === 'undefined' || typeof URLSearchParams === 'undefined') return false;
         const tok = (new URLSearchParams(location.search || '').get('direct_bind') || '').trim();
@@ -118,11 +202,16 @@
       function bindEvents() {
         const input = byId('direct-public-url-input');
         const btnQr = byId('btn-direct-passkey-bind-qr');
+        const btnHere = byId('btn-direct-passkey-bind-here');
         const btnNow = byId('btn-direct-passkey-bind-now');
         if (input && !input.value) {
           try { input.value = localStorage.getItem(STORAGE_KEY) || ''; } catch (_) {}
+          if (!input.value && typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname)) {
+            input.value = location.origin;
+          }
         }
         if (btnQr) btnQr.addEventListener('click', generateBindQr);
+        if (btnHere) btnHere.addEventListener('click', bindHere);
         if (btnNow) {
           btnNow.addEventListener('click', () => {
             if (pendingDirectBindToken) completeDirectBind(pendingDirectBindToken);
@@ -132,5 +221,5 @@
 
       if (typeof document !== 'undefined') bindEvents();
 
-      return { generateBindQr, initBindFromUrlIfPresent };
+      return { generateBindQr, bindHere, initBindFromUrlIfPresent };
     })();

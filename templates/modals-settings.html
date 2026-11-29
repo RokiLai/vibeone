@@ -140,11 +140,18 @@
               placeholder="公网直连地址，如 https://agy.rokilai.online"
               class="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
             />
-            <button
-              id="btn-direct-passkey-bind-qr"
-              type="button"
-              class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/35 hover:bg-emerald-950/60 text-[11px] text-emerald-200 transition"
-            >生成公网直连 Passkey 绑定二维码</button>
+            <div class="flex items-center gap-1.5">
+              <button
+                id="btn-direct-passkey-bind-qr"
+                type="button"
+                class="flex-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/35 hover:bg-emerald-950/60 text-[11px] text-emerald-200 transition"
+              >生成公网直连 Passkey 绑定二维码</button>
+              <button
+                id="btn-direct-passkey-bind-here"
+                type="button"
+                class="px-2.5 py-1.5 rounded-lg border border-indigo-500/40 bg-indigo-950/40 hover:bg-indigo-950/70 text-[11px] text-indigo-200 shrink-0 transition"
+              >本机绑定 Passkey</button>
+            </div>
             <div id="direct-passkey-qr-box" class="hidden rounded-xl border border-border/80 bg-bg/90 p-3 text-center space-y-2">
               <div id="direct-passkey-qr-img" class="w-40 h-40 mx-auto rounded-lg overflow-hidden bg-white p-1"></div>
               <div class="text-[10px] text-slate-400">手机扫码打开公网直连页后点击「创建 Passkey 并登录」（2分钟有效）</div>

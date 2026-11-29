@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-master-token")
 
 import server
-from relay.rooms import RelayRoomRegistry
+from vibeone.qr import build_qr_matrix, render_qr_svg
 from vibeone.relay_client import RelayBridgeClient, normalize_relay_host_ws_url
 from vibeone.relay_store import RelayClientStore
 from vibeone.relay_crypto import (
@@ -51,7 +51,7 @@ class RelayCryptoAndRoomTest(unittest.TestCase):
         with self.assertRaises(Exception):
             decrypt_frame(k_host, tampered_dev)
 
-    def test_identity_persistence_and_room_pairing(self):
+    def test_identity_persistence_and_qr_svg(self):
         with tempfile.TemporaryDirectory(prefix="vibeone-relay-id-") as tmp:
             id_path = Path(tmp) / "relay_identity.json"
             ident1 = RelayIdentity.load_or_create(id_path)
@@ -66,22 +66,15 @@ class RelayCryptoAndRoomTest(unittest.TestCase):
             ident3 = RelayIdentity.load_or_create(id_path)
             self.assertEqual(rotated, ident3.pair_code)
 
-        rooms = RelayRoomRegistry()
-        dummy_ws = object()
-        rooms.register_host("dev_1", "pub_host", "sec_1", dummy_ws)
-        entry = rooms.create_pair_code("dev_1", preferred_code="TEAM-8888")
-        self.assertEqual(entry.code, "TEAM-8888")
-        self.assertEqual(entry.expires_at, 0.0)
-        # Reusable across multiple devices without consuming
-        for _ in range(3):
-            looked = rooms.lookup_pair_code("team8888")
-            self.assertIsNotNone(looked)
-            self.assertEqual(looked.device_id, "dev_1")
-            self.assertEqual(looked.host_pub_b64, "pub_host")
-            self.assertTrue(rooms.verify_pair_code("team-8888", "dev_1"))
-
-        with self.assertRaises(PermissionError):
-            rooms.register_host("dev_1", "pub_evil", "wrong_secret", object())
+        url = "https://vibeone.rokilai.online/?relay_approve=qr_abcdef0123456789ABCDEF"
+        mat = build_qr_matrix(url)
+        self.assertGreaterEqual(len(mat), 25)
+        self.assertEqual(len(mat), len(mat[0]))
+        svg = render_qr_svg(url)
+        self.assertTrue(svg.startswith("<svg "))
+        self.assertIn("<rect ", svg)
+        with self.assertRaises(ValueError):
+            build_qr_matrix("x" * 400)
 
     def test_normalize_relay_host_ws_url(self):
         self.assertEqual(

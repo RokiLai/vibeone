@@ -5,9 +5,8 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
-from relay.qr import render_qr_svg
-
 from .. import config
+from ..qr import render_qr_svg
 
 
 class ApproveRelayClientRequest(BaseModel):

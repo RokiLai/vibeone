@@ -10,9 +10,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from relay.qr import render_qr_svg
-
 from .. import auth_http, config, passkey
+from ..qr import render_qr_svg
 from ..schemas import (
     AuthRequest,
     PasskeyLoginVerifyRequest,

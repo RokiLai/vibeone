@@ -12,10 +12,6 @@ from typing import Any, Dict, List
 os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-master-token")
 
 from fastapi import FastAPI, Request, Response
-from relay.app import create_relay_app
-from relay.push import RelayPushManager
-from relay.rooms import RelayRoomRegistry
-from vibeone.relay_asgi import invoke_asgi_http
 from vibeone.relay_chunks import RpcRequestAssembler, split_rpc_response_frames
 from vibeone.relay_client import RelayBridgeClient
 from vibeone.relay_crypto import decrypt_frame, derive_session_key, encrypt_frame, generate_keypair
@@ -133,54 +129,6 @@ class RelayPhase4Test(unittest.IsolatedAsyncioTestCase):
             # Purge revoked clients removes them from SQLite
             self.assertEqual(store.purge_revoked_clients(), 1)
             self.assertEqual(bridge.list_clients(), [])
-
-    async def test_relay_zero_content_push_auth_and_subscribe(self):
-        rooms = RelayRoomRegistry()
-        rooms.register_host("dev_push", "pub_host", "real-host-secret", object())
-        relay_app = create_relay_app(registry=rooms)
-
-        status, _, body = await invoke_asgi_http(relay_app, "GET", "/relay/push/config")
-        self.assertEqual(status, 200)
-        cfg = json.loads(body.decode("utf-8"))
-        self.assertIn("supported", cfg)
-
-        sub_payload = json.dumps({
-            "device_id": "dev_push",
-            "endpoint": "https://push.example.com/sub/1",
-            "keys": {"p256dh": "k1", "auth": "a1"},
-        }).encode("utf-8")
-        status, _, body = await invoke_asgi_http(
-            relay_app, "POST", "/relay/push/subscribe",
-            headers={"content-type": "application/json"},
-            body=sub_payload,
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body.decode("utf-8"))["subscriptions"], 1)
-
-        # Wrong host_secret must be rejected with 403
-        bad_trigger = json.dumps({"device_id": "dev_push", "host_secret": "wrong", "kind": "turn_end"}).encode("utf-8")
-        status, _, _ = await invoke_asgi_http(
-            relay_app, "POST", "/relay/push/trigger",
-            headers={"content-type": "application/json"},
-            body=bad_trigger,
-        )
-        self.assertEqual(status, 403)
-
-        # Mock push delivery to verify generic zero-content trigger succeeds with valid secret
-        captured: List[str] = []
-        relay_app.state.push._send_one = lambda sub, payload_str: (captured.append(payload_str), "ok")[1]
-        ok_trigger = json.dumps({"device_id": "dev_push", "host_secret": "real-host-secret", "kind": "permission"}).encode("utf-8")
-        status, _, body = await invoke_asgi_http(
-            relay_app, "POST", "/relay/push/trigger",
-            headers={"content-type": "application/json"},
-            body=ok_trigger,
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body.decode("utf-8"))["sent"], 1)
-        self.assertEqual(len(captured), 1)
-        push_obj = json.loads(captured[0])
-        self.assertEqual(push_obj["title"], "VibeOne")
-        self.assertIn("权限", push_obj["body"])
 
 
 if __name__ == "__main__":

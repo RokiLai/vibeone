@@ -486,5 +486,8 @@ window.__VIBEONE_ZH_TO_EN = {
         '允许连接': 'Allow Connection',
         '授权中...': 'Authorizing...',
         '已打开中继绑定页面，请在新页面点击创建 Passkey': 'Opened relay bind page — tap Create Passkey in the new tab',
+        '已打开公网直连绑定页面，请在新页面点击创建 Passkey': 'Opened direct bind page — tap Create Passkey in the new tab',
+        '公网直连 Passkey 绑定成功！': 'Direct Passkey bound!',
+        '生成绑定链接失败': 'Failed to generate bind link',
       };
 

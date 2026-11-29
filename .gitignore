@@ -1,6 +1,5 @@
 .venv/
 .env
-.env.relay
 __pycache__/
 *.pyc
 uploads/*
@@ -8,9 +7,6 @@ uploads/*
 vibeone.db
 vibeone.db-wal
 vibeone.db-shm
-relay.db
-relay.db-wal
-relay.db-shm
 agy_web.db
 agy_web.db-wal
 agy_web.db-shm
