@@ -51,7 +51,28 @@ class ProfileManagerPool:
             is_active_fn=lambda p=profile: self.current_profile == p,
         )
         mgr._client_senders = self._client_senders
+        if not config.is_codex_profile(profile):
+            mgr._on_binary_updated = self._schedule_sibling_agy_reloads
         return mgr
+
+    def _schedule_sibling_agy_reloads(self, trigger_profile: str) -> None:
+        for prof, mgr in list(self._managers.items()):
+            if prof == trigger_profile or config.is_codex_profile(prof):
+                continue
+            if not self._is_warm(mgr) or not getattr(mgr, "is_binary_updated", lambda: False)():
+                continue
+
+            async def _reload_one(target_prof: str, target_mgr: AgyACPManager) -> None:
+                try:
+                    async with target_mgr._session_lock:
+                        await target_mgr.maybe_reload_if_binary_updated(notify_siblings=False)
+                except Exception as exc:
+                    logger.warning("Background sibling ACP reload failed for %s: %s", target_prof, exc)
+
+            try:
+                asyncio.create_task(_reload_one(prof, mgr))
+            except RuntimeError:
+                pass
 
     def _get_or_create(self, profile: str) -> AgyACPManager:
         mgr = self._managers.get(profile)

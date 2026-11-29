@@ -207,7 +207,12 @@ class ACPTurnsMixin:
         display_text: Optional[str] = None,
         images: Optional[List[Dict[str, Any]]] = None,
     ) -> None:
-        rt = self._get_or_create_runtime(sid, workdir=self.workdir, title=self.session_title)
+        is_focused = sid == self.session_id
+        rt = self._get_or_create_runtime(
+            sid,
+            workdir=self.workdir if is_focused else None,
+            title=self.session_title if is_focused else None,
+        )
         img_list = list(images or [])
         user_item = {
             "id": f"user_{uuid.uuid4().hex[:12]}",
@@ -226,6 +231,7 @@ class ACPTurnsMixin:
 
         self._cancel_unsolicited_push(rt)
         rt.is_busy = True
+        rt.last_activity_ts = time.time()
         rt.cancel_requested = False
         rt.active_assistant_id = None
         rt.active_thought_id = None
@@ -246,7 +252,12 @@ class ACPTurnsMixin:
         target_sid = str(sid or "").strip() or self.session_id
         if not target_sid:
             raise RuntimeError("ACP 会话未就绪")
-        rt = self._get_or_create_runtime(target_sid, workdir=self.workdir, title=self.session_title)
+        is_focused = target_sid == self.session_id
+        rt = self._get_or_create_runtime(
+            target_sid,
+            workdir=self.workdir if is_focused else None,
+            title=self.session_title if is_focused else None,
+        )
 
         img_list = list(images or [])
         clean_text = (text or "").strip()

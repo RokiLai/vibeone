@@ -66,6 +66,7 @@ class ACPLifecycleMixin:
             limit=16 * 1024 * 1024,  # 16MB line buffer for large diffs/outputs
         )
         self.proc = proc
+        self._record_spawned_binary(agy_bin)
         if hasattr(self, "_recent_stderr"):
             self._recent_stderr.clear()
         self._stdout_task = asyncio.create_task(self._read_stdout_loop(proc))
@@ -119,7 +120,7 @@ class ACPLifecycleMixin:
                     logger.info("Could not load previous session %s (%s); creating new session", saved_sid, exc)
 
             if not resumed:
-                await self._create_new_session(clear_history=not bool(self.items))
+                await self._create_new_session(clear_history=not bool(self.items), allow_recovery=False)
 
             self.connected = True
             self.last_error = None
@@ -286,7 +287,7 @@ class ACPLifecycleMixin:
             logger.warning("Could not restore preferred model %s: %s", preferred_model, exc)
 
     async def _create_new_session(
-        self, clear_history: bool = True, workdir: Optional[str] = None
+        self, clear_history: bool = True, workdir: Optional[str] = None, *, allow_recovery: bool = True
     ) -> None:
         if workdir is not None:
             self.workdir = self._normalize_workdir(workdir)
@@ -294,11 +295,7 @@ class ACPLifecycleMixin:
         self._unhide_workdir(self.workdir)
         self._remember_workdir(self.workdir)
 
-        new_res = await self._send_request(
-            "session/new",
-            {"cwd": self.workdir, "mcpServers": []},
-            timeout=30.0,
-        )
+        new_res = await self._send_new_session_with_recovery(self.workdir, allow_recovery=allow_recovery)
         new_sid = new_res["sessionId"]
         rt = SessionRuntime(new_sid, self.workdir, "新会话")
         rt.loaded_in_acp = True

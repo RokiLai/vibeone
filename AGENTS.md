@@ -14,6 +14,7 @@
 ## Code Organization & Size Limits
 - **Max 500 lines per file**: No code file (including `.py`, `.js`, `.css`, `.html`, and test files under `tests/`, excluding third-party `vendor/` files) may exceed 500 lines.
 - **Existing oversized files**: Do not add net new lines to files that currently exceed 500 lines; extract new logic or changes into dedicated modules to keep files at or under 500 lines.
+- **Bilingual i18n sync**: Whenever adding or updating user-facing Chinese UI strings (HTML templates, placeholders, titles, JS labels/toasts), always add matching English translations in `static/app-i18n-dict.js` (static strings) and/or `static/app-i18n.js` (`ZH_PATTERNS` for dynamic strings) in the same change.
 
 ## Platform & Safety Invariants
 - **Sidebar removal safety**: Removing a workspace directory or session from the sidebar must NEVER delete local filesystem files or directories—only update SQLite/sidebar tracking state.

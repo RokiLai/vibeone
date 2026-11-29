@@ -3,6 +3,9 @@
 import asyncio
 import base64
 import json
+import secrets
+import socket
+import sqlite3
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -41,19 +44,26 @@ class RelayBridgeClient:
         identity_path: Optional[Path] = None,
         device_id: str = "",
         auth_token: str = "",
+        access_key: str = "",
+        pair_code: str = "",
         client_store: Optional[RelayClientStore] = None,
         chunk_bytes: int = DEFAULT_CHUNK_BYTES,
     ):
         self.app = app
         self.relay_url = normalize_relay_host_ws_url(relay_url)
         self.identity_path = identity_path or config.RELAY_IDENTITY_PATH
-        self.identity = RelayIdentity.load_or_create(self.identity_path, device_id=device_id)
+        self.identity = RelayIdentity.load_or_create(
+            self.identity_path,
+            device_id=device_id,
+            pair_code=pair_code or config.VIBEONE_RELAY_PAIR_CODE,
+        )
         self.auth_token = auth_token or config.VIBEONE_WEB_TOKEN
+        self.access_key = access_key.strip() if access_key else config.VIBEONE_RELAY_ACCESS_KEY
         self.client_store = client_store or RelayClientStore(config.DB_PATH)
         self.chunk_bytes = max(1024, int(chunk_bytes))
 
         self.connected = False
-        self.pair_code = ""
+        self.pair_code = self.identity.pair_code
         self.pair_expires_at = 0
 
         self._client_keys: Dict[str, bytes] = {}
@@ -92,14 +102,105 @@ class RelayBridgeClient:
         await self._close_all_streams(client_id=cid)
         return revoked
 
+    async def revoke_all_clients(self) -> int:
+        revoked_count = self.client_store.revoke_all_clients()
+        active_cids = list(self._client_keys.keys())
+        self._client_keys.clear()
+        for cid in active_cids:
+            self._rpc_assembler.clear_client(cid)
+            if self._active_ws is not None and self.connected:
+                try:
+                    await self._active_ws.send(json.dumps({
+                        "type": "client_rejected",
+                        "client_id": cid,
+                        "reason": "pair_code_changed",
+                    }))
+                except Exception:
+                    pass
+        await self._close_all_streams()
+        return revoked_count
+
+    async def set_pair_code(self, new_code: Optional[str] = None) -> Tuple[bool, str, int]:
+        if new_code is not None and str(new_code).strip():
+            code = self.identity.set_pair_code(self.identity_path, str(new_code))
+        else:
+            code = self.identity.rotate_pair_code(self.identity_path)
+        self.pair_code = code
+        self.pair_expires_at = 0
+        revoked_count = await self.revoke_all_clients()
+        if self._active_ws is None or not self.connected:
+            return True, code, revoked_count
+        try:
+            await self._active_ws.send(json.dumps({
+                "type": "request_pair_code",
+                "pair_code": code,
+            }))
+            return True, code, revoked_count
+        except Exception:
+            return False, code, revoked_count
+
     async def request_new_pair_code(self) -> bool:
+        ok, _, _ = await self.set_pair_code(None)
+        return ok
+
+    async def issue_passkey_grant(self) -> Optional[Dict[str, Any]]:
+        if self._active_ws is None or not self.connected:
+            return None
+        grant_token = f"pkg_{secrets.token_urlsafe(24)}"
+        try:
+            await self._active_ws.send(json.dumps({
+                "type": "register_passkey_grant",
+                "grant_token": grant_token,
+                "ttl": 120,
+            }))
+        except Exception:
+            return None
+        return {
+            "grant_token": grant_token,
+            "device_id": self.identity.device_id,
+            "relay_url": self.relay_url,
+        }
+
+    def _load_host_passkeys(self) -> List[Dict[str, Any]]:
+        try:
+            conn = sqlite3.connect(str(self.client_store.db_path), timeout=5.0)
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT credential_id, public_key_pem, alg, sign_count, label FROM passkeys ORDER BY created_at ASC"
+            ).fetchall()
+            conn.close()
+            return [
+                {
+                    "credential_id": str(r["credential_id"]),
+                    "public_key_pem": str(r["public_key_pem"]),
+                    "alg": int(r["alg"]),
+                    "sign_count": int(r["sign_count"]),
+                    "label": str(r["label"] or ""),
+                }
+                for r in rows
+            ]
+        except Exception:
+            return []
+
+    async def sync_passkeys(self) -> bool:
         if self._active_ws is None or not self.connected:
             return False
         try:
-            await self._active_ws.send(json.dumps({"type": "request_pair_code"}))
+            await self._active_ws.send(json.dumps({
+                "type": "sync_passkeys",
+                "passkeys": self._load_host_passkeys(),
+            }))
             return True
         except Exception:
             return False
+
+    def approve_client(self, client_id: str, public_key_b64: str, label: str = "") -> bool:
+        return self.client_store.authorize_or_check(
+            client_id,
+            public_key_b64,
+            label=label,
+            allow_new=True,
+        )
 
     def start(self) -> None:
         if not self.relay_url or self._runner_task is not None:
@@ -176,10 +277,17 @@ class RelayBridgeClient:
         if mtype == "client_joined":
             cid = str(msg.get("client_id") or "").strip()
             pub_b64 = str(msg.get("public_key_b64") or "").strip()
+            paired = bool(msg.get("paired"))
+            label = str(msg.get("label") or "").strip()[:80]
             if cid and pub_b64:
-                if not self.client_store.authorize_or_check(cid, pub_b64):
-                    logger.warning("Rejected revoked or mismatched relay client: %s", cid)
+                if not self.client_store.authorize_or_check(cid, pub_b64, label=label, allow_new=paired):
+                    logger.warning("Rejected unauthorized/revoked relay client: %s (paired=%s)", cid, paired)
                     self._client_keys.pop(cid, None)
+                    await send_fn({
+                        "type": "client_rejected",
+                        "client_id": cid,
+                        "reason": "unauthorized_or_revoked",
+                    })
                     return
                 self._client_keys[cid] = derive_session_key(
                     self.identity.private_key,
@@ -199,7 +307,14 @@ class RelayBridgeClient:
 
         cid = str(msg.get("client_id") or "").strip()
         key = self._client_keys.get(cid)
-        if not cid or not key:
+        if not cid:
+            return
+        if not key:
+            await send_fn({
+                "type": "client_rejected",
+                "client_id": cid,
+                "reason": "session_not_authorized",
+            })
             return
         try:
             inner = decrypt_frame(key, msg)
@@ -343,8 +458,11 @@ class RelayBridgeClient:
                     await send_json({
                         "type": "host_hello",
                         "device_id": self.identity.device_id,
+                        "device_name": socket.gethostname()[:80],
                         "public_key_b64": self.identity.public_key_b64,
                         "host_secret": self.identity.host_secret,
+                        "access_key": self.access_key,
+                        "passkeys": self._load_host_passkeys(),
                     })
 
                     async for raw in ws:

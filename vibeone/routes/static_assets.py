@@ -155,6 +155,21 @@ def build_static_assets_router(
             media_type="image/png",
         )
 
+    @router.get("/vendor/fonts/{filename}")
+    async def serve_vendor_font(filename: str):
+        if not filename.endswith(".woff2") or "/" in filename or "\\" in filename:
+            raise HTTPException(status_code=404, detail="Vendor font not found")
+        dist_dir = _resolve_web_dist_dir()
+        fonts_root = ((dist_dir or config.BASE_DIR) / "vendor" / "fonts").resolve()
+        path = (fonts_root / filename).resolve()
+        if not path.is_file() or path.parent != fonts_root:
+            raise HTTPException(status_code=404, detail="Vendor font not found")
+        return FileResponse(
+            path,
+            media_type="font/woff2",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
     @router.get("/vendor/{filename}")
     async def serve_vendor_asset(filename: str, v: Optional[str] = None):
         media_type = _VENDOR_MEDIA_TYPES.get(filename)

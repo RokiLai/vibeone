@@ -1,6 +1,7 @@
 import atexit
 import logging
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,13 @@ UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 CODEX_MODEL_CACHE_DIR = BASE_DIR / ".cache" / "codex_models"
 RELAY_IDENTITY_PATH = BASE_DIR / ".cache" / "relay_identity.json"
 VIBEONE_RELAY_URL = os.environ.get("VIBEONE_RELAY_URL", "").strip()
+VIBEONE_RELAY_PUBLIC_URL = (
+    os.environ.get("VIBEONE_RELAY_PUBLIC_URL", "").strip()
+    or "https://vibeone.rokilai.online"
+)
 VIBEONE_RELAY_DEVICE_ID = os.environ.get("VIBEONE_RELAY_DEVICE_ID", "").strip()
+VIBEONE_RELAY_ACCESS_KEY = os.environ.get("VIBEONE_RELAY_ACCESS_KEY", "").strip()
+VIBEONE_RELAY_PAIR_CODE = os.environ.get("VIBEONE_RELAY_PAIR_CODE", "").strip()
 LEGACY_DB_PATH = BASE_DIR / "agy_web.db"
 _ENV_DB_PATH = os.environ.get("VIBEONE_DB_PATH", "").strip()
 if _ENV_DB_PATH:
@@ -43,16 +50,30 @@ VIBEONE_LAUNCHD_LABEL = (
 AGY_LAUNCHD_LABEL = VIBEONE_LAUNCHD_LABEL
 _deferred_restart_scheduled = False
 
-VIBEONE_WEB_TOKEN = (
-    os.environ.get("VIBEONE_WEB_TOKEN", "").strip()
-    or os.environ.get("AGY_WEB_TOKEN", "").strip()
-)
-AGY_WEB_TOKEN = VIBEONE_WEB_TOKEN
-if not VIBEONE_WEB_TOKEN:
-    raise RuntimeError(
-        "Missing required environment variable VIBEONE_WEB_TOKEN (or legacy AGY_WEB_TOKEN). "
-        "Set VIBEONE_WEB_TOKEN to a strong secret before starting the server."
+def _load_or_create_internal_web_token() -> str:
+    env_tok = (
+        os.environ.get("VIBEONE_WEB_TOKEN", "").strip()
+        or os.environ.get("AGY_WEB_TOKEN", "").strip()
     )
+    if env_tok:
+        return env_tok
+    tok_path = BASE_DIR / ".cache" / "internal_web_token"
+    if tok_path.is_file():
+        saved = tok_path.read_text(encoding="utf-8").strip()
+        if saved:
+            return saved
+    generated = secrets.token_urlsafe(24)
+    tok_path.parent.mkdir(parents=True, exist_ok=True)
+    tok_path.write_text(generated + "\n", encoding="utf-8")
+    try:
+        os.chmod(tok_path, 0o600)
+    except OSError:
+        pass
+    return generated
+
+
+VIBEONE_WEB_TOKEN = _load_or_create_internal_web_token()
+AGY_WEB_TOKEN = VIBEONE_WEB_TOKEN
 
 VIBEONE_WORKDIR = os.path.abspath(
     os.environ.get("VIBEONE_WORKDIR") or os.environ.get("AGY_WORKDIR") or str(BASE_DIR)

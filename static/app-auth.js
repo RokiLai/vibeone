@@ -222,24 +222,9 @@
     }
 
     async function refreshPasskeyBindStatus() {
-      if (!els.btnPasskeyBind || !els.passkeyBindLabel) return;
-      if (!supportsPasskey()) {
-        els.btnPasskeyBind.classList.add('hidden');
-        if (els.settingsPasskeySection) els.settingsPasskeySection.classList.add('hidden');
-        return;
-      }
-      els.btnPasskeyBind.classList.remove('hidden');
-      if (els.settingsPasskeySection) els.settingsPasskeySection.classList.remove('hidden');
-      try {
-        const res = await apiFetch('/api/auth/passkey/status', { credentials: 'same-origin' });
-        const data = res.ok ? await res.json() : { count: 0 };
-        const count = Number(data.count || 0);
-        els.passkeyBindLabel.textContent = count > 0
-          ? `Passkey 已绑定 (${count}) · 新增`
-          : '绑定 Passkey（面容/iCloud）';
-      } catch (_) {
-        els.passkeyBindLabel.textContent = '绑定 Passkey（面容/iCloud）';
-      }
+      if (!els.settingsPasskeySection) return;
+      const isRelay = typeof VibeTransport !== 'undefined' && VibeTransport.getMode() === 'relay';
+      els.settingsPasskeySection.classList.toggle('hidden', isRelay);
     }
 
     async function loginWithPasskey() {
@@ -276,10 +261,9 @@
           }),
         });
         if (!verifyRes.ok) {
-          showAuthOverlay('Passkey 验证失败，请重试或使用密钥解锁');
+          showAuthOverlay('Passkey 验证失败，请重试');
           return;
         }
-        els.authInput.value = '';
         state.manualClose = false;
         els.authOverlay.classList.add('hidden');
         connectWs();
@@ -344,15 +328,34 @@
       }
     }
 
-    function showOfflineOverlay(detail = '') {
+    function showOfflineOverlay(detail = '', opts = {}) {
       els.authOverlay.classList.add('hidden');
+      const isPairedRelay = typeof VibeTransport !== 'undefined'
+        && VibeTransport.getMode() === 'relay'
+        && typeof VibeRelay !== 'undefined'
+        && Boolean(VibeRelay.loadCredentials && VibeRelay.loadCredentials());
+      const rejected = Boolean(opts && opts.rejected);
+      const pairBox = document.getElementById('offline-relay-pair-box');
+      const btnShowPair = document.getElementById('btn-offline-show-pair');
+      if (pairBox && btnShowPair) {
+        const collapsePair = isPairedRelay && !rejected;
+        pairBox.classList.toggle('hidden', collapsePair);
+        btnShowPair.classList.toggle('hidden', !collapsePair);
+      }
       if (els.offlineOverlay) {
         if (els.offlineDetail) {
-          els.offlineDetail.textContent = detail || (
-            navigator.onLine === false
-              ? '当前设备已断网，恢复网络连接后将自动重连。'
-              : '无法连接到 VibeOne 服务器，请检查网络或服务状态后重试。'
-          );
+          if (rejected) {
+            els.offlineDetail.textContent = detail || '当前设备授权已失效或已被吊销，请使用 Passkey 或手机扫码重新连接。';
+          } else if (isPairedRelay) {
+            const devId = VibeTransport.getConfig().deviceId || '';
+            els.offlineDetail.textContent = detail || `已连接本机${devId ? `（${devId}）` : ''}，正在等待本机上线或网络恢复，无需重新验证。`;
+          } else {
+            els.offlineDetail.textContent = detail || (
+              navigator.onLine === false
+                ? '当前设备已断网，恢复网络连接后将自动重连。'
+                : '无法连接到 VibeOne 服务器，请检查网络或服务状态后重试。'
+            );
+          }
         }
         els.offlineOverlay.classList.remove('hidden');
       }
@@ -375,7 +378,6 @@
         els.authError.classList.add('hidden');
       }
       refreshPasskeyLoginAvailability();
-      setTimeout(() => els.authInput.focus(), 100);
     }
 
     let _bootingAuth = false;
@@ -396,6 +398,9 @@
           connectWs();
           initWebPush();
           refreshPasskeyBindStatus();
+          if (typeof VibeRelayAuth !== 'undefined' && typeof VibeRelayAuth.checkPendingQrApprove === 'function') {
+            VibeRelayAuth.checkPendingQrApprove();
+          }
           return;
         }
         if (res.status === 401 || res.status === 403) {
@@ -403,8 +408,8 @@
           return;
         }
         showOfflineOverlay(`服务器暂时不可用（HTTP ${res.status}），请稍后重试。`);
-      } catch (_) {
-        showOfflineOverlay();
+      } catch (err) {
+        showOfflineOverlay('', { rejected: Boolean(err && err.code === 'RELAY_CLIENT_REJECTED') });
       } finally {
         _bootingAuth = false;
         if (els.btnOfflineRetry) {
@@ -417,37 +422,18 @@
     if (els.btnOfflineRetry) {
       els.btnOfflineRetry.addEventListener('click', () => checkAuthAndBoot());
     }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('vibeone:relay_host_online', () => {
+        if (els.offlineOverlay && !els.offlineOverlay.classList.contains('hidden')) {
+          checkAuthAndBoot();
+        }
+      });
+      window.addEventListener('vibeone:relay_rejected', () => {
+        showOfflineOverlay('', { rejected: true });
+      });
+    }
 
     if (els.btnPasskeyLogin) {
       els.btnPasskeyLogin.addEventListener('click', loginWithPasskey);
     }
-    if (els.btnPasskeyBind) {
-      els.btnPasskeyBind.addEventListener('click', registerPasskey);
-    }
-
-    els.authForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const token = els.authInput.value.trim();
-      if (!token) return;
-      try {
-        const res = await apiFetch('/api/auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({ token }),
-        });
-        if (!res.ok) {
-          showAuthOverlay('密钥错误，请重试');
-          return;
-        }
-        els.authInput.value = '';
-        state.manualClose = false;
-        els.authOverlay.classList.add('hidden');
-        connectWs();
-        initWebPush();
-        refreshPasskeyBindStatus();
-      } catch (_) {
-        showAuthOverlay('网络错误，无法连接服务器');
-      }
-    });
 

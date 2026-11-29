@@ -73,6 +73,54 @@ class ACPHistoryContentExtractTests(unittest.TestCase):
         self.assertEqual(len(broadcasted), 1)
         self.assertEqual(broadcasted[0][1]["type"], "item_upsert")
 
+    def test_send_prompt_to_unfocused_session_preserves_stored_title_and_workdir(self):
+        import tempfile
+        from pathlib import Path
+        from vibeone.store import SessionStore
+
+        with tempfile.TemporaryDirectory(prefix="vibeone-title-fix-") as tmp:
+            base = Path(tmp).resolve()
+            proj_a = str(base / "proj_a")
+            proj_b = str(base / "proj_b")
+            store = SessionStore(base / "test.db")
+            store.upsert_session("sess_focused", proj_a, "Focused Title", profile="agy")
+            store.upsert_session("sess_other", proj_b, "Original Other Title", profile="agy")
+
+            mgr = AgyACPManager.__new__(AgyACPManager)
+            mgr.store = store
+            mgr.current_profile = "agy"
+            mgr._runtimes = {}
+            mgr.session_id = "sess_focused"
+            mgr.workdir = proj_a
+            mgr._fallback_title = "Focused Title"
+            mgr._get_or_create_runtime("sess_focused", workdir=proj_a, title="Focused Title")
+
+            async def _noop(*_args, **_kwargs):
+                return None
+
+            mgr.start = _noop
+            mgr.broadcast = _noop
+            mgr.broadcast_status = _noop
+            mgr._unmark_session_empty = lambda _sid: None
+            mgr._unhide_session = lambda _sid: None
+            mgr._unarchive_sessions = lambda _sids: None
+            mgr._unhide_workdir = lambda _wd: None
+            mgr._add_or_update_item = lambda _item, sid=None: None
+            mgr._cancel_unsolicited_push = lambda _rt: None
+            mgr._run_prompt_turn = _noop
+
+            async def _run():
+                await mgr.send_prompt("hello", sid="sess_other")
+                rt_other = mgr._runtimes["sess_other"]
+                if rt_other.prompt_task:
+                    await rt_other.prompt_task
+                return rt_other
+
+            rt_other = asyncio.run(_run())
+            self.assertEqual(rt_other.title, "Original Other Title")
+            self.assertEqual(store.get_session("sess_other")["title"], "Original Other Title")
+            self.assertEqual(store.get_session("sess_other")["workdir"], proj_b)
+
 
 if __name__ == "__main__":
     unittest.main()

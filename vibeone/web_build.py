@@ -14,6 +14,8 @@ VENDOR_MEDIA_TYPES: Dict[str, str] = {
     "marked.min.js": "application/javascript",
     "highlight.min.js": "application/javascript",
     "github-dark.min.css": "text/css",
+    "katex.min.js": "application/javascript",
+    "katex.min.css": "text/css; charset=utf-8",
 }
 
 _INCLUDE_RE = re.compile(r"<!--\s*INCLUDE:([A-Za-z0-9_.-]+\.html)\s*-->")
@@ -126,6 +128,13 @@ def build_web_dist(base_dir: Path, out_dir: Path) -> Dict[str, Any]:
         src = base_dir / "vendor" / vendor_name
         if src.is_file():
             shutil.copy2(src, vendor_out / vendor_name)
+
+    fonts_src = base_dir / "vendor" / "fonts"
+    if fonts_src.is_dir():
+        fonts_out = vendor_out / "fonts"
+        fonts_out.mkdir(parents=True, exist_ok=True)
+        for font_file in fonts_src.glob("*.woff2"):
+            shutil.copy2(font_file, fonts_out / font_file.name)
 
     meta: Dict[str, Any] = {
         "bundle_v": bundle_v,

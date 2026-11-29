@@ -15,6 +15,29 @@ _AUTH_MAX_FAILURES = 10
 _AUTH_WINDOW_SECONDS = 300.0
 _AUTH_LOCK_SECONDS = 60.0
 _TRUSTED_PROXY_HOSTS = {"127.0.0.1", "::1", "localhost"}
+_LOOPBACK_IPS = {"127.0.0.1", "::1"}
+_LOOPBACK_HOSTNAMES = {"127.0.0.1", "localhost", "::1"}
+_PROXY_FORWARD_HEADERS = (
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-real-ip",
+    "forwarded",
+    "cf-connecting-ip",
+)
+
+
+def is_direct_loopback_request(peer_host: str, headers: Dict[str, str]) -> bool:
+    """Return True ONLY for direct 127.0.0.1/::1 requests with no proxy headers and loopback Host."""
+    if str(peer_host or "").strip() not in _LOOPBACK_IPS:
+        return False
+    lower_headers = {str(k).lower(): str(v).strip() for k, v in (headers or {}).items()}
+    if any(lower_headers.get(h) for h in _PROXY_FORWARD_HEADERS):
+        return False
+    raw_host = lower_headers.get("host", "")
+    if not raw_host:
+        return False
+    parsed = urlparse(f"http://{raw_host.split(',')[0].strip()}")
+    return (parsed.hostname or "").lower() in _LOOPBACK_HOSTNAMES
 
 
 def _get_client_ip(request: Request) -> str:
@@ -132,12 +155,17 @@ def verify_ws_origin(ws: WebSocket) -> bool:
 
 def make_http_auth_dependency(is_authorized_fn: Callable[[Optional[str]], bool]):
     async def require_http_auth(
+        request: Request = None,
         authorization: Optional[str] = Header(default=None),
         x_vibeone_token: Optional[str] = Header(default=None, alias="X-VibeOne-Token"),
         x_agy_token: Optional[str] = Header(default=None, alias="X-Agy-Token"),
         vibeone_token: Optional[str] = Cookie(default=None, alias=config.AUTH_COOKIE_NAME),
         legacy_cookie_token: Optional[str] = Cookie(default=None, alias=config.LEGACY_AUTH_COOKIE_NAME),
     ) -> str:
+        if request is not None:
+            peer_host = request.client.host if request.client else ""
+            if is_direct_loopback_request(peer_host, dict(request.headers)):
+                return "loopback"
         token = extract_token_from_http(
             authorization,
             x_vibeone_token or x_agy_token,
@@ -151,6 +179,9 @@ def make_http_auth_dependency(is_authorized_fn: Callable[[Optional[str]], bool])
 
 
 def verify_ws_auth_with_checker(ws: WebSocket, is_authorized_fn: Callable[[Optional[str]], bool]) -> bool:
+    peer_host = ws.client.host if ws.client else ""
+    if is_direct_loopback_request(peer_host, dict(ws.headers)):
+        return True
     query_token = ws.query_params.get("token")
     if is_authorized_fn(query_token):
         return True

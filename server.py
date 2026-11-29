@@ -127,6 +127,7 @@ async def lifespan(app: FastAPI):
     manager.schedule_prewarm()
     asyncio.create_task(asyncio.to_thread(cleanup_orphan_uploads))
     if relay_bridge is not None:
+        app.state.relay_bridge = relay_bridge
         relay_bridge.start()
     yield
     if relay_bridge is not None:
@@ -142,6 +143,7 @@ relay_bridge: Optional[RelayBridgeClient] = (
         relay_url=config.VIBEONE_RELAY_URL,
         device_id=config.VIBEONE_RELAY_DEVICE_ID,
         auth_token=config.VIBEONE_WEB_TOKEN,
+        access_key=config.VIBEONE_RELAY_ACCESS_KEY,
     )
     if config.VIBEONE_RELAY_URL
     else None

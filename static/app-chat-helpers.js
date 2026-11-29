@@ -98,7 +98,7 @@
     }
 
     function collapseCompletedProcessGroups() {
-      const anchor = !isNearBottom() ? findVisibleChatAnchor() : null;
+      const anchor = findVisibleChatAnchor();
       withScrollAnchor(anchor, () => {
         els.chatList.querySelectorAll('details.process-group').forEach((grp) => {
           const wasLive = grp.dataset.live === '1';
@@ -147,8 +147,9 @@
           images: imgs,
         })
       ) {
-        state.autoScroll = true;
-        scrollToBottom(true);
+        if (!state.isBusy) {
+          state.pendingPinUserMsg = true;
+        }
       }
     }
 

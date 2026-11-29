@@ -1,0 +1,136 @@
+    // =========================================================================
+    // Direct Public-Domain Passkey QR Bind (Host -> Phone Scan -> Passkey Login)
+    // =========================================================================
+    const VibeDirectPasskeyQr = (() => {
+      const STORAGE_KEY = 'vibeone_direct_public_url_v1';
+      let pendingDirectBindToken = '';
+
+      function byId(id) {
+        return typeof document !== 'undefined' ? document.getElementById(id) : null;
+      }
+
+      async function generateBindQr() {
+        const input = byId('direct-public-url-input');
+        const btn = byId('btn-direct-passkey-bind-qr');
+        const box = byId('direct-passkey-qr-box');
+        const img = byId('direct-passkey-qr-img');
+        const urlEl = byId('direct-passkey-qr-url');
+        let pubUrl = (input?.value || '').trim();
+        if (!pubUrl) {
+          try { pubUrl = (localStorage.getItem(STORAGE_KEY) || '').trim(); } catch (_) {}
+        }
+        if (!pubUrl && typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname)) {
+          pubUrl = location.origin;
+        }
+        if (!pubUrl) {
+          if (typeof showToast === 'function') showToast('请先输入公网直连地址（如 https://agy.rokilai.online）', true);
+          if (input) input.focus();
+          return;
+        }
+        try { localStorage.setItem(STORAGE_KEY, pubUrl); } catch (_) {}
+        if (btn) btn.disabled = true;
+        try {
+          const res = await apiFetch('/api/auth/passkey/bind-qr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ public_url: pubUrl }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.svg) throw new Error(data.detail || '生成绑定二维码失败');
+          if (img) img.innerHTML = data.svg;
+          if (urlEl) urlEl.textContent = data.bind_url || '';
+          if (box) box.classList.remove('hidden');
+        } catch (err) {
+          if (typeof showToast === 'function') showToast(err?.message || '生成绑定二维码失败', true);
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      async function completeDirectBind(bindToken) {
+        const btn = byId('btn-direct-passkey-bind-now');
+        const card = byId('direct-passkey-bind-card');
+        if (typeof supportsPasskey !== 'function' || !supportsPasskey()) {
+          if (typeof showAuthOverlay === 'function') showAuthOverlay('当前环境不支持 Passkey（需 HTTPS 域名）');
+          return;
+        }
+        if (btn) btn.disabled = true;
+        try {
+          const optRes = await apiFetch('/api/auth/passkey/register/options', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ bind_token: bindToken }),
+          });
+          const opts = await optRes.json().catch(() => ({}));
+          if (!optRes.ok) throw new Error(opts.detail || '绑定二维码已过期，请在本机重新生成');
+          opts.challenge = b64urlToBuf(opts.challenge);
+          opts.user.id = b64urlToBuf(opts.user.id);
+          if (Array.isArray(opts.excludeCredentials)) {
+            opts.excludeCredentials = opts.excludeCredentials.map((c) => ({ ...c, id: b64urlToBuf(c.id) }));
+          }
+          const cred = await navigator.credentials.create({ publicKey: opts });
+          if (!cred) return;
+
+          const verRes = await apiFetch('/api/auth/passkey/register/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              id: cred.id,
+              attestationObject: bufToB64url(cred.response.attestationObject),
+              clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+              label: navigator.platform || 'Public Passkey',
+              bind_token: bindToken,
+            }),
+          });
+          const verData = await verRes.json().catch(() => ({}));
+          if (!verRes.ok) throw new Error(verData.detail || '创建 Passkey 失败');
+
+          const params = new URLSearchParams(location.search || '');
+          params.delete('direct_bind');
+          const qs = params.toString();
+          const clean = `${location.pathname}${qs ? `?${qs}` : ''}${location.hash || ''}`;
+          if (typeof history !== 'undefined' && history.replaceState) history.replaceState(null, '', clean);
+          if (card) card.classList.add('hidden');
+          pendingDirectBindToken = '';
+          if (typeof checkAuthAndBoot === 'function') checkAuthAndBoot();
+        } catch (err) {
+          if (err && err.name === 'NotAllowedError') return;
+          if (typeof showAuthOverlay === 'function') showAuthOverlay(err?.message || '绑定 Passkey 失败');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      function initBindFromUrlIfPresent() {
+        if (typeof location === 'undefined' || typeof URLSearchParams === 'undefined') return false;
+        const tok = (new URLSearchParams(location.search || '').get('direct_bind') || '').trim();
+        if (!tok) return false;
+        pendingDirectBindToken = tok;
+        const card = byId('direct-passkey-bind-card');
+        if (card) card.classList.remove('hidden');
+        if (typeof showAuthOverlay === 'function') showAuthOverlay('');
+        return true;
+      }
+
+      function bindEvents() {
+        const input = byId('direct-public-url-input');
+        const btnQr = byId('btn-direct-passkey-bind-qr');
+        const btnNow = byId('btn-direct-passkey-bind-now');
+        if (input && !input.value) {
+          try { input.value = localStorage.getItem(STORAGE_KEY) || ''; } catch (_) {}
+        }
+        if (btnQr) btnQr.addEventListener('click', generateBindQr);
+        if (btnNow) {
+          btnNow.addEventListener('click', () => {
+            if (pendingDirectBindToken) completeDirectBind(pendingDirectBindToken);
+          });
+        }
+      }
+
+      if (typeof document !== 'undefined') bindEvents();
+
+      return { generateBindQr, initBindFromUrlIfPresent };
+    })();

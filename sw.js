@@ -12,6 +12,8 @@ const PRECACHE_URLS = [
   '/vendor/purify.min.js',
   '/vendor/marked.min.js',
   '/vendor/highlight.min.js',
+  '/vendor/katex.min.css',
+  '/vendor/katex.min.js',
   '/static/app.css',
   '/static/app.bundle.js',
 ];

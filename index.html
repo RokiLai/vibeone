@@ -16,11 +16,13 @@
   <!-- Precompiled Tailwind CSS (local vendor) -->
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=__TAILWIND_CSS_V__" />
 
-  <!-- marked.js, highlight.js & DOMPurify (local vendor, deferred) -->
+  <!-- marked.js, highlight.js, KaTeX & DOMPurify (local vendor, deferred) -->
   <link rel="stylesheet" href="/vendor/github-dark.min.css" />
+  <link rel="stylesheet" href="/vendor/katex.min.css" />
   <script defer src="/vendor/purify.min.js"></script>
   <script defer src="/vendor/marked.min.js"></script>
   <script defer src="/vendor/highlight.min.js"></script>
+  <script defer src="/vendor/katex.min.js"></script>
 
   <link rel="stylesheet" href="/static/app.css?v=__APP_CSS_V__" />
 </head>
@@ -47,26 +49,43 @@
       >
         重新连接
       </button>
-      <div class="pt-3 border-t border-border/60 text-left space-y-2">
-        <div class="text-[11px] font-medium text-slate-300">或通过 E2EE 中继配对码连接本机</div>
-        <input
-          id="offline-relay-url"
-          type="url"
-          placeholder="中继地址（默认当前域名）"
-          class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
-        />
-        <div class="flex items-center gap-2">
-          <input
-            id="offline-relay-code"
-            type="text"
-            placeholder="配对码 (如 ABCD-2345)"
-            class="flex-1 min-w-0 rounded-xl border border-border bg-bg px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
-          />
+      <button
+        id="btn-offline-show-pair"
+        type="button"
+        class="hidden w-full rounded-xl border border-border/80 bg-bg/60 hover:bg-bg transition py-2 text-xs text-slate-300"
+      >
+        更换连接 / 重新认证
+      </button>
+      <div id="offline-relay-pair-box" class="pt-3 border-t border-border/60 text-left space-y-2.5">
+        <div id="offline-relay-bind-card" class="hidden rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 space-y-2.5 text-center">
+          <div class="text-xs font-medium text-emerald-200">已收到本机绑定授权</div>
+          <div class="text-[11px] text-slate-300">点击下方按钮创建 Passkey（存入钥匙串），以后所有设备直接刷面容连接本机。</div>
           <button
-            id="btn-offline-relay-pair"
+            id="btn-offline-relay-bind-passkey"
             type="button"
-            class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shrink-0 active:scale-95 transition"
-          >配对连接</button>
+            class="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] transition py-2.5 text-xs font-medium text-white"
+          >创建 Passkey 并立即连接</button>
+        </div>
+        <div class="text-[11px] font-medium text-slate-300">通过本机 Passkey 或已绑定手机扫码连接</div>
+        <div class="flex items-center gap-2">
+          <button
+            id="btn-offline-relay-passkey"
+            type="button"
+            class="hidden flex-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] transition py-2.5 text-xs font-medium text-white"
+          >Passkey 一键连接</button>
+          <button
+            id="btn-offline-relay-qr"
+            type="button"
+            class="flex-1 rounded-xl border border-border bg-bg hover:bg-card active:scale-[0.99] transition py-2.5 text-xs font-medium text-slate-200"
+          >手机扫码登录</button>
+        </div>
+        <div id="offline-relay-devices-box" class="hidden rounded-xl border border-border/80 bg-bg/80 p-3 text-left space-y-2">
+          <div class="text-[11px] font-medium text-slate-300">选择要连接的电脑</div>
+          <div id="offline-relay-devices-list" class="space-y-1.5"></div>
+        </div>
+        <div id="offline-relay-qr-box" class="hidden rounded-xl border border-border/80 bg-bg/80 p-3 text-center space-y-2">
+          <div id="offline-relay-qr-img" class="w-40 h-40 mx-auto rounded-lg overflow-hidden bg-white p-1"></div>
+          <p id="offline-relay-qr-status" class="text-[11px] text-slate-400"></p>
         </div>
         <p id="offline-relay-error" class="hidden text-[11px] text-rose-400"></p>
       </div>
@@ -81,7 +100,7 @@
           <img src="/icon-192.png?v=3" alt="VibeOne" class="w-10 h-10 rounded-xl shrink-0" />
           <div class="min-w-0">
             <h1 class="text-lg font-semibold text-white">VibeOne</h1>
-            <p class="text-xs text-slate-400">请输入访问密钥 (VIBEONE_WEB_TOKEN)</p>
+            <p class="text-xs text-slate-400">使用 Passkey 登录</p>
           </div>
         </div>
         <div class="inline-flex items-center rounded-lg border border-border bg-bg p-0.5 shrink-0" data-i18n-skip="1">
@@ -89,33 +108,17 @@
           <button type="button" data-lang-choice="en" class="px-2 py-1 rounded-md text-[11px] font-medium border border-transparent transition">EN</button>
         </div>
       </div>
-      <form id="auth-form" class="space-y-3" method="post" action="/api/auth">
-        <input
-          id="auth-username-input"
-          type="text"
-          name="username"
-          value="vibeone"
-          autocomplete="username"
-          class="sr-only"
-          tabindex="-1"
-          aria-hidden="true"
-        />
-        <input
-          id="auth-token-input"
-          type="password"
-          name="password"
-          autocomplete="current-password"
-          placeholder="输入访问密码..."
-          class="w-full rounded-xl border border-border bg-bg px-3.5 py-3 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
-          required
-        />
-        <p id="auth-error" class="hidden text-xs text-rose-400"></p>
+      <div id="direct-passkey-bind-card" class="hidden mb-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 space-y-2 text-center">
+        <div class="text-xs font-medium text-emerald-200">已收到本机公网 Passkey 绑定授权</div>
+        <div class="text-[11px] text-slate-300">点击下方按钮创建 Passkey 并直接登录（存入钥匙串）。</div>
         <button
-          type="submit"
-          class="w-full rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] transition py-3 text-sm font-medium text-white"
-        >
-          解锁并连接
-        </button>
+          id="btn-direct-passkey-bind-now"
+          type="button"
+          class="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] transition py-2.5 text-xs font-medium text-white"
+        >创建 Passkey 并登录</button>
+      </div>
+      <div class="space-y-3">
+        <p id="auth-error" class="hidden text-xs text-rose-400"></p>
         <button
           id="btn-passkey-login"
           type="button"
@@ -124,7 +127,8 @@
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg>
           <span>使用 Passkey / 面容解锁</span>
         </button>
-      </form>
+        <p class="text-[11px] text-slate-400 leading-relaxed">若尚未绑定 Passkey，请在本机打开 <code class="text-slate-300">127.0.0.1</code> 的「设置 → 密钥与远程连接」生成公网直连绑定二维码并用手机扫码。</p>
+      </div>
     </div>
   </div>
 

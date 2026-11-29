@@ -117,6 +117,7 @@ class SessionRuntime:
         self.steer_next_prompt: Optional[Dict[str, Any]] = None
         self.cancel_requested: bool = False
         self.unsolicited_push_task: Optional[asyncio.Task] = None
+        self.last_activity_ts: float = 0.0
 
 
 class ClientTransportMixin:

@@ -321,6 +321,8 @@ class ACPRpcMixin:
             return
 
         rt = self._get_or_create_runtime(sid) if sid else None
+        if rt is not None:
+            rt.last_activity_ts = time.time()
         target_sid = sid or None
 
         if kind == "agent_message_chunk":

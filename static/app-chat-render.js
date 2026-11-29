@@ -1,13 +1,8 @@
     const _streamRenderJobs = new Map();
-    const STREAM_SMOOTH_MAX_LEN = 12000;
 
-    function _nextSafeSliceLen(text, targetLen) {
-      if (targetLen >= text.length) return text.length;
-      const code = text.charCodeAt(targetLen - 1);
-      if (code >= 0xd800 && code <= 0xdbff && targetLen < text.length) {
-        return targetLen + 1;
-      }
-      return targetLen;
+    function _syncAfterLiveContentChange() {
+      if (typeof updateTurnSpacer === 'function') updateTurnSpacer();
+      if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
     }
 
     function clearStreamingMarkdownRenders() {
@@ -24,7 +19,6 @@
 
     function flushStreamingMarkdownRenders(opts = {}) {
       const doHighlight = opts.highlight !== false;
-      const doScroll = opts.scroll !== false;
       _streamRenderJobs.forEach((job, itemId) => {
         if (job.timer) {
           clearTimeout(job.timer);
@@ -42,11 +36,11 @@
         if (!job.body || !job.body.isConnected) return;
         const cur = state.itemsById.get(itemId) || job.item;
         const fullText = String(cur?.text || '');
-        if (job.dirty || job.displayedLen < fullText.length) {
+        if (job.dirty || job.renderedLen !== fullText.length) {
           job.dirty = false;
-          job.displayedLen = fullText.length;
+          job.renderedLen = fullText.length;
           renderMarkdownInto(job.body, fullText, { deferHighlight: doHighlight, skipHighlight: !doHighlight });
-          if (doScroll) scrollToBottom();
+          _syncAfterLiveContentChange();
         } else if (doHighlight && typeof highlightUnmarkedCodeIn === 'function') {
           highlightUnmarkedCodeIn(job.body);
         }
@@ -55,46 +49,20 @@
     }
 
     function finishStreamingMarkdownRenders() {
-      _streamRenderJobs.forEach((job, itemId) => {
-        job.turnEnded = true;
-        if (job.finalizeTimer) {
-          clearTimeout(job.finalizeTimer);
-          job.finalizeTimer = null;
-        }
-        if (!job.body || !job.body.isConnected) {
-          _streamRenderJobs.delete(itemId);
-          return;
-        }
-        const cur = state.itemsById.get(itemId) || job.item;
-        const fullText = String(cur?.text || '');
-        if (job.displayedLen >= fullText.length && !job.dirty) {
-          if (typeof highlightUnmarkedCodeIn === 'function') highlightUnmarkedCodeIn(job.body);
-          _streamRenderJobs.delete(itemId);
-        }
-      });
+      flushStreamingMarkdownRenders({ highlight: true });
     }
 
     function scheduleStreamingMarkdownRender(item, body) {
       if (!item || !body) return;
       const itemId = item.id;
-      const initialText = String(item.text || '');
       let job = _streamRenderJobs.get(itemId);
       if (!job) {
         const prevRendered = Number((body.dataset && body.dataset.renderedLen) || 0);
-        const startLen =
-          prevRendered > 0 && prevRendered <= initialText.length
-            ? prevRendered
-            : initialText.length > 400
-            ? initialText.length
-            : 0;
         job = {
           item,
           body,
           dirty: false,
-          turnEnded: false,
-          displayedLen: startLen,
-          charBudget: 0,
-          lastTickAt: 0,
+          renderedLen: prevRendered,
           lastRenderAt: 0,
           minRenderGapMs: 0,
           timer: null,
@@ -116,11 +84,7 @@
         }
         const cur = state.itemsById.get(itemId) || job.item;
         const fullText = String(cur?.text || '');
-        if (job.displayedLen < fullText.length && job.rafId !== null) {
-          job.turnEnded = true;
-          return;
-        }
-        if (job.dirty || job.displayedLen < fullText.length) {
+        if (job.dirty || job.renderedLen !== fullText.length) {
           if (job.timer) { clearTimeout(job.timer); job.timer = null; }
           if (job.rafId !== null) {
             if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(job.rafId);
@@ -128,9 +92,9 @@
             job.rafId = null;
           }
           job.dirty = false;
-          job.displayedLen = fullText.length;
+          job.renderedLen = fullText.length;
           renderMarkdownInto(job.body, fullText, { deferHighlight: true });
-          scrollToBottom();
+          _syncAfterLiveContentChange();
         } else if (typeof highlightUnmarkedCodeIn === 'function') {
           highlightUnmarkedCodeIn(job.body);
         }
@@ -155,11 +119,7 @@
         }
         const cur = state.itemsById.get(itemId) || job.item;
         const fullText = String(cur?.text || '');
-        if (!job.dirty && job.displayedLen >= fullText.length) {
-          if (job.turnEnded) {
-            if (typeof highlightUnmarkedCodeIn === 'function') highlightUnmarkedCodeIn(job.body);
-            _streamRenderJobs.delete(itemId);
-          }
+        if (!job.dirty && job.renderedLen === fullText.length) {
           return;
         }
 
@@ -187,56 +147,16 @@
             return;
           }
         }
-        const rawDt = job.lastTickAt ? now - job.lastTickAt : 16;
-        const dtMs = rawDt > 0 ? Math.min(80, rawDt) : 16;
-        job.lastTickAt = now;
-
-        if (fullText.length > STREAM_SMOOTH_MAX_LEN) {
-          const elapsed = now - job.lastRenderAt;
-          if (job.lastRenderAt && elapsed < 36) {
-            job.timer = setTimeout(() => {
-              job.timer = null;
-              scheduleRaf();
-            }, 36 - elapsed);
-            return;
-          }
-          job.displayedLen = fullText.length;
-        } else if (job.displayedLen < fullText.length) {
-          const backlog = fullText.length - job.displayedLen;
-          // Time-based reading pace (consistent across 60Hz and 120Hz ProMotion displays)
-          let cps = 55;
-          if (backlog > 2500) cps = Math.min(260, 140 + (backlog - 2500) * 0.05);
-          else if (backlog > 600) cps = Math.min(140, 55 + (backlog - 600) * 0.05);
-          job.charBudget += (dtMs / 1000) * cps;
-          const step = Math.floor(job.charBudget);
-          if (step < 1) {
-            scheduleRaf();
-            return;
-          }
-          job.charBudget -= step;
-          job.displayedLen = _nextSafeSliceLen(fullText, Math.min(fullText.length, job.displayedLen + step));
-        } else {
-          job.displayedLen = fullText.length;
-        }
 
         job.dirty = false;
-        const reachedEnd = job.displayedLen >= fullText.length;
+        job.renderedLen = fullText.length;
         const renderStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        renderMarkdownInto(job.body, fullText.slice(0, job.displayedLen), {
-          skipHighlight: !(reachedEnd && job.turnEnded),
-          deferHighlight: Boolean(reachedEnd && job.turnEnded),
-        });
+        renderMarkdownInto(job.body, fullText, { skipHighlight: true });
         const renderEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const renderCost = renderEnd - renderStart;
         job.minRenderGapMs = renderCost > 10 ? Math.min(110, Math.round(renderCost * 2.2)) : 0;
         job.lastRenderAt = renderEnd;
-        scrollToBottom();
-
-        if (!reachedEnd) {
-          scheduleRaf();
-        } else if (job.turnEnded) {
-          _streamRenderJobs.delete(itemId);
-        }
+        _syncAfterLiveContentChange();
       };
 
       scheduleRaf();
@@ -492,6 +412,13 @@
         }
       }
 
-      if (!bulk) scrollToBottom();
+      if (!bulk) {
+        if (item.type === 'user' && state.pendingPinUserMsg && node) {
+          state.pendingPinUserMsg = false;
+          if (typeof pinUserMessageToTop === 'function') pinUserMessageToTop(node);
+        } else {
+          _syncAfterLiveContentChange();
+        }
+      }
     }
 

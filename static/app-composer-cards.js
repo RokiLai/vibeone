@@ -121,9 +121,7 @@
         statusEl,
         setContent(nextHtml, nextOpts = {}) {
           applyState(nextHtml, nextOpts);
-          if (card.isConnected) {
-            scrollToBottom(false);
-          }
+          if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
         },
       };
     }
@@ -188,7 +186,7 @@
           entry.rafId = null;
           if (!entry.card.isConnected || entry.done) return;
           renderMarkdownInto(entry.bodyEl, entry.text, { skipHighlight: true });
-          scrollToBottom(false);
+          if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
         });
       }
     }
@@ -224,7 +222,7 @@
           entry.bodyEl.innerHTML = '<div class="text-xs text-slate-400">(无回复内容)</div>';
         }
       }
-      scrollToBottom(false);
+      if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
     }
 
     async function showQuotaCard(refresh = true) {

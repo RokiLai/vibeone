@@ -22,37 +22,45 @@
       function randId(prefix) {
         const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
         let out = '';
-        for (let i = 0; i < 10; i += 1) {
-          out += chars[Math.floor(Math.random() * chars.length)];
-        }
+        for (let i = 0; i < 10; i += 1) out += chars[Math.floor(Math.random() * chars.length)];
         return `${prefix}_${out}`;
       }
 
       function loadCredentials() {
         try {
-          if (typeof window !== 'undefined' && window.localStorage) {
-            const raw = window.localStorage.getItem(CRED_STORAGE_KEY);
-            if (raw) return JSON.parse(raw);
-          }
+          const raw = typeof window !== 'undefined' && window.localStorage
+            ? window.localStorage.getItem(CRED_STORAGE_KEY)
+            : null;
+          if (raw) return JSON.parse(raw);
         } catch (_) {}
         return null;
       }
 
       function saveCredentials(cred) {
-        try {
-          if (typeof window !== 'undefined' && window.localStorage) {
-            window.localStorage.setItem(CRED_STORAGE_KEY, JSON.stringify(cred));
-          }
-        } catch (_) {}
+        try { if (typeof window !== 'undefined' && window.localStorage) window.localStorage.setItem(CRED_STORAGE_KEY, JSON.stringify(cred)); } catch (_) {}
+        if (typeof VibeTransport !== 'undefined' && VibeTransport.idbPut) VibeTransport.idbPut(CRED_STORAGE_KEY, cred).catch(() => {});
       }
 
       function clearCredentials() {
-        try {
-          if (typeof window !== 'undefined' && window.localStorage) {
-            window.localStorage.removeItem(CRED_STORAGE_KEY);
-          }
-        } catch (_) {}
+        try { if (typeof window !== 'undefined' && window.localStorage) window.localStorage.removeItem(CRED_STORAGE_KEY); } catch (_) {}
+        if (typeof VibeTransport !== 'undefined' && VibeTransport.idbDelete) VibeTransport.idbDelete(CRED_STORAGE_KEY).catch(() => {});
         disconnect();
+      }
+
+      async function restoreFromBackup() {
+        if (typeof VibeTransport !== 'undefined' && VibeTransport.restoreConfigFromBackup) {
+          await VibeTransport.restoreConfigFromBackup();
+        }
+        if (loadCredentials()) return true;
+        const saved = typeof VibeTransport !== 'undefined' && VibeTransport.idbGet
+          ? await VibeTransport.idbGet(CRED_STORAGE_KEY)
+          : null;
+        if (!saved || !saved.deviceId || !saved.hostPubB64 || !saved.privateJwk) return false;
+        saveCredentials(saved);
+        if (VibeTransport.getMode() !== 'relay') {
+          VibeTransport.setConfig({ mode: 'relay', relayUrl: saved.relayUrl || '', deviceId: saved.deviceId });
+        }
+        return true;
       }
 
       function normalizeHttpBase(raw) {
@@ -73,6 +81,31 @@
         return wsBase.endsWith('/relay/client') ? wsBase : `${wsBase}/relay/client`;
       }
 
+      function detectClientLabel() {
+        const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+        const os = /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android' : /Mac/i.test(ua) ? 'Mac' : /Win/i.test(ua) ? 'Windows' : 'Device';
+        return `${os} ${/Edg/i.test(ua) ? 'Edge' : /CriOS|Chrome/i.test(ua) ? 'Chrome' : /Firefox/i.test(ua) ? 'Firefox' : /Safari/i.test(ua) ? 'Safari' : 'Web'}`;
+      }
+      async function pairWithCredentials({ relayUrl, deviceId, hostPubB64, authTicket = '', pairCode = '', keypair = null, clientId = '' }) {
+        const base = normalizeHttpBase(relayUrl);
+        const kp = keypair || await VibeCrypto.generateKeypair();
+        const cred = {
+          clientId: clientId || randId('cli'),
+          label: detectClientLabel(),
+          deviceId: String(deviceId || '').trim(),
+          hostPubB64: String(hostPubB64 || '').trim(),
+          publicKeyB64: kp.publicKeyB64,
+          privateJwk: kp.privateJwk,
+          relayUrl: base,
+        };
+        if (authTicket) cred.pendingAuthTicket = String(authTicket).trim();
+        if (pairCode) cred.pendingPairCode = String(pairCode).trim();
+        saveCredentials(cred);
+        disconnect();
+        VibeTransport.setConfig({ mode: 'relay', relayUrl: base, deviceId: cred.deviceId });
+        return { deviceId: cred.deviceId, clientId: cred.clientId, relayUrl: base };
+      }
+
       async function pairWithCode(relayUrl, pairCode) {
         const base = normalizeHttpBase(relayUrl);
         const res = await window.fetch(`${base}/relay/pair/lookup`, {
@@ -85,23 +118,7 @@
           throw new Error(err.detail || `Pairing failed (HTTP ${res.status})`);
         }
         const info = await res.json();
-        const kp = await VibeCrypto.generateKeypair();
-        const cred = {
-          clientId: randId('cli'),
-          deviceId: info.device_id,
-          hostPubB64: info.host_pub_b64,
-          publicKeyB64: kp.publicKeyB64,
-          privateJwk: kp.privateJwk,
-          relayUrl: base,
-        };
-        saveCredentials(cred);
-        disconnect();
-        VibeTransport.setConfig({
-          mode: 'relay',
-          relayUrl: base,
-          deviceId: info.device_id,
-        });
-        return { deviceId: info.device_id, clientId: cred.clientId, relayUrl: base };
+        return pairWithCredentials({ relayUrl: base, deviceId: info.device_id, hostPubB64: info.host_pub_b64, pairCode });
       }
 
       function disconnect() {
@@ -135,43 +152,77 @@
           const sock = new WebSocket(relayWsUrl);
           ws = sock;
           let settled = false;
+          let decryptQueue = Promise.resolve();
 
           sock.onopen = () => {
-            sock.send(JSON.stringify({
+            const hello = {
               type: 'client_hello',
               device_id: cred.deviceId,
               client_id: cred.clientId,
               public_key_b64: cred.publicKeyB64,
-            }));
+              label: cred.label || detectClientLabel(),
+            };
+            if (cred.pendingPairCode) hello.pair_code = cred.pendingPairCode;
+            if (cred.pendingAuthTicket) hello.auth_ticket = cred.pendingAuthTicket;
+            sock.send(JSON.stringify(hello));
           };
 
-          sock.onmessage = async (ev) => {
+          sock.onmessage = (ev) => {
             let msg;
             try { msg = JSON.parse(ev.data); } catch (_) { return; }
+            if (msg.type === 'frame') {
+              decryptQueue = decryptQueue.then(async () => {
+                if (ws !== sock || !aesKey) return;
+                try {
+                  const inner = await VibeCrypto.decryptFrame(aesKey, msg);
+                  handleDecryptedInner(inner);
+                } catch (err) {
+                  if (typeof console !== 'undefined') console.warn('Relay frame decrypt failed:', err);
+                }
+              });
+              return;
+            }
             if (msg.type === 'client_ready') {
               hostOnline = Boolean(msg.host_online);
-              try {
-                const priv = await VibeCrypto.importPrivateKey(cred.privateJwk);
-                aesKey = await VibeCrypto.deriveSessionKey(
-                  priv,
-                  cred.publicKeyB64,
-                  cred.hostPubB64,
-                  cred.deviceId
-                );
-                if (!settled) {
-                  settled = true;
-                  resolve();
-                }
-              } catch (err) {
-                if (!settled) {
-                  settled = true;
-                  reject(err);
-                }
+              if (hostOnline && msg.paired && (cred.pendingPairCode || cred.pendingAuthTicket)) {
+                delete cred.pendingPairCode;
+                delete cred.pendingAuthTicket;
+                saveCredentials(cred);
               }
+              decryptQueue = decryptQueue.then(async () => {
+                try {
+                  const priv = await VibeCrypto.importPrivateKey(cred.privateJwk);
+                  aesKey = await VibeCrypto.deriveSessionKey(
+                    priv,
+                    cred.publicKeyB64,
+                    cred.hostPubB64,
+                    cred.deviceId
+                  );
+                  if (!settled) {
+                    settled = true;
+                    resolve();
+                  }
+                } catch (err) {
+                  if (!settled) {
+                    settled = true;
+                    reject(err);
+                  }
+                }
+              });
               return;
             }
             if (msg.type === 'host_online') {
               hostOnline = true;
+              if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('vibeone:relay_host_online'));
+              return;
+            }
+            if (msg.type === 'client_rejected') {
+              const rejErr = Object.assign(new Error('Relay client rejected by host'), { code: 'RELAY_CLIENT_REJECTED' });
+              pendingRpc.forEach((e) => { clearTimeout(e.timer); e.reject(rejErr); });
+              pendingRpc.clear();
+              virtualSockets.forEach((vs) => vs._emitClose(4003, 'client_rejected'));
+              virtualSockets.clear();
+              if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('vibeone:relay_rejected', { detail: msg }));
               return;
             }
             if (msg.type === 'host_offline') {
@@ -179,12 +230,6 @@
               virtualSockets.forEach((vs) => vs._emitClose(1006, 'host_offline'));
               virtualSockets.clear();
               return;
-            }
-            if (msg.type === 'frame' && aesKey) {
-              try {
-                const inner = await VibeCrypto.decryptFrame(aesKey, msg);
-                handleDecryptedInner(inner);
-              } catch (_) {}
             }
           };
 
@@ -445,22 +490,10 @@
       }
 
       if (typeof VibeTransport !== 'undefined') {
-        VibeTransport.registerDriver('relay', {
-          fetch: relayFetch,
-          openSocket: relayOpenSocket,
-          fetchAssetBlobUrl: relayFetchAssetBlobUrl,
-        });
+        VibeTransport.registerDriver('relay', { fetch: relayFetch, openSocket: relayOpenSocket, fetchAssetBlobUrl: relayFetchAssetBlobUrl });
       }
 
-      return {
-        pairWithCode,
-        loadCredentials,
-        clearCredentials,
-        disconnect,
-        isHostOnline: () => hostOnline,
-      };
+      return { pairWithCode, pairWithCredentials, loadCredentials, clearCredentials, restoreFromBackup, disconnect, normalizeHttpBase, randId, isHostOnline: () => hostOnline };
     })();
 
-    if (typeof window !== 'undefined') {
-      window.vibeRelay = VibeRelay;
-    }
+    if (typeof window !== 'undefined') window.vibeRelay = VibeRelay;

@@ -247,8 +247,9 @@
         state.uploadedImages = [];
         renderImagePreviews();
         clearQuotedReply();
-        state.autoScroll = true;
-        scrollToBottom(true);
+        if (!state.isBusy) {
+          state.pendingPinUserMsg = true;
+        }
       }
     }
 

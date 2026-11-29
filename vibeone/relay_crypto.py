@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,29 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 PROTOCOL_SALT_PREFIX = "vibeone-relay-v1"
 PROTOCOL_INFO_PREFIX = "vibeone-relay-aes256gcm"
+PAIR_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def generate_pair_code() -> str:
+    raw = "".join(secrets.choice(PAIR_CODE_ALPHABET) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def normalize_pair_code(code: str) -> str:
+    s = str(code or "").strip().upper()
+    if not s:
+        return ""
+    cleaned = "".join(ch for ch in s if ch.isalnum())
+    if len(cleaned) == 8 and all(ch in PAIR_CODE_ALPHABET for ch in cleaned):
+        return f"{cleaned[:4]}-{cleaned[4:]}"
+    return s
+
+
+def validate_custom_pair_code(code: str) -> str:
+    norm = normalize_pair_code(code)
+    if not re.fullmatch(r"[A-Z0-9_-]{4,32}", norm):
+        raise ValueError("配对码需为 4-32 位字母、数字、连字符(-)或下划线(_)")
+    return norm
 
 
 def b64url_encode(raw: bytes) -> str:
@@ -54,21 +78,24 @@ class RelayIdentity:
     private_key: ec.EllipticCurvePrivateKey
     public_key_b64: str
     host_secret: str
+    pair_code: str = ""
 
     @classmethod
-    def generate(cls, device_id: str = "") -> "RelayIdentity":
+    def generate(cls, device_id: str = "", pair_code: str = "") -> "RelayIdentity":
         priv, pub_b64 = generate_keypair()
         dev_id = device_id.strip() or f"dev_{secrets.token_hex(8)}"
         host_secret = secrets.token_urlsafe(24)
+        code = normalize_pair_code(pair_code) or generate_pair_code()
         return cls(
             device_id=dev_id,
             private_key=priv,
             public_key_b64=pub_b64,
             host_secret=host_secret,
+            pair_code=code,
         )
 
     @classmethod
-    def load_or_create(cls, path: Path, device_id: str = "") -> "RelayIdentity":
+    def load_or_create(cls, path: Path, device_id: str = "", pair_code: str = "") -> "RelayIdentity":
         path = Path(path)
         if path.is_file():
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -82,19 +109,36 @@ class RelayIdentity:
             saved_id = str(data.get("device_id") or "").strip()
             final_id = device_id.strip() or saved_id or f"dev_{secrets.token_hex(8)}"
             host_secret = str(data.get("host_secret") or "").strip() or secrets.token_urlsafe(24)
+            saved_code = str(data.get("pair_code") or "").strip()
+            final_code = (
+                normalize_pair_code(pair_code)
+                or normalize_pair_code(saved_code)
+                or generate_pair_code()
+            )
             ident = cls(
                 device_id=final_id,
                 private_key=priv,
                 public_key_b64=pub_b64,
                 host_secret=host_secret,
+                pair_code=final_code,
             )
-            if final_id != saved_id or not data.get("host_secret"):
+            if final_id != saved_id or not data.get("host_secret") or final_code != saved_code:
                 ident.save(path)
             return ident
 
-        ident = cls.generate(device_id=device_id)
+        ident = cls.generate(device_id=device_id, pair_code=pair_code)
         ident.save(path)
         return ident
+
+    def rotate_pair_code(self, path: Path) -> str:
+        self.pair_code = generate_pair_code()
+        self.save(path)
+        return self.pair_code
+
+    def set_pair_code(self, path: Path, new_code: str) -> str:
+        self.pair_code = validate_custom_pair_code(new_code)
+        self.save(path)
+        return self.pair_code
 
     def save(self, path: Path) -> None:
         path = Path(path)
@@ -109,6 +153,7 @@ class RelayIdentity:
             "public_key_b64": self.public_key_b64,
             "private_key_pem": pem,
             "host_secret": self.host_secret,
+            "pair_code": self.pair_code,
         }
         path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         try:

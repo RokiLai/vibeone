@@ -281,6 +281,7 @@
                 if (!oi) state.items.push(merged);
                 createOrUpdateItemDom(merged);
               }
+              if (typeof isSessionOpenPinBottomActive === 'function' && isSessionOpenPinBottomActive()) scrollToBottom(true);
             } else {
               if (!sameSession && prevSid && typeof cacheCurrentSessionView === 'function') {
                 const curSidAfter = state.currentSessionId;

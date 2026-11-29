@@ -40,8 +40,9 @@ class RelayClientStore:
         client_id: str,
         public_key_b64: str,
         label: str = "",
+        allow_new: bool = False,
     ) -> bool:
-        """Authorize a new client or validate an existing one; returns False if revoked or key mismatched."""
+        """Validate an existing client or authorize a new one (only when allow_new=True)."""
         cid = str(client_id or "").strip()
         pub = str(public_key_b64 or "").strip()
         if not cid or not pub:
@@ -57,12 +58,22 @@ class RelayClientStore:
                     return False
                 if str(row["public_key_b64"]) != pub:
                     return False
-                conn.execute(
-                    "UPDATE relay_clients SET last_seen_at = ? WHERE client_id = ?",
-                    (now, cid),
-                )
+                clean_label = str(label or "").strip()[:80]
+                if clean_label:
+                    conn.execute(
+                        "UPDATE relay_clients SET last_seen_at = ?, label = CASE WHEN label = '' THEN ? ELSE label END WHERE client_id = ?",
+                        (now, clean_label, cid),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE relay_clients SET last_seen_at = ? WHERE client_id = ?",
+                        (now, cid),
+                    )
                 conn.commit()
                 return True
+
+            if not allow_new:
+                return False
 
             conn.execute(
                 """
@@ -106,6 +117,20 @@ class RelayClientStore:
             )
             conn.commit()
             return cur.rowcount > 0
+
+    def revoke_all_clients(self) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE relay_clients SET revoked = 1 WHERE revoked = 0"
+            )
+            conn.commit()
+            return int(cur.rowcount or 0)
+
+    def purge_revoked_clients(self) -> int:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM relay_clients WHERE revoked = 1")
+            conn.commit()
+            return int(cur.rowcount or 0)
 
     def unrevoke_client(self, client_id: str) -> bool:
         cid = str(client_id or "").strip()

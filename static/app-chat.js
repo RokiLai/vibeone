@@ -77,13 +77,13 @@
 
           state.items = older.concat(state.items);
           state.suppressAutoLoadUntil = Date.now() + 260;
-          // column-reverse pins scroll origin to BOTTOM: prepending at top needs ZERO scrollTop mutation!
-          if (bar && bar.parentNode === els.chatList) {
-            els.chatList.insertBefore(frag, bar.nextSibling);
-            if (!state.hasMoreItems) bar.remove();
-          } else {
-            els.chatList.insertBefore(frag, els.chatList.firstChild);
-          }
+          const insertOlder = () => {
+            if (bar && bar.parentNode === els.chatList) {
+              els.chatList.insertBefore(frag, bar.nextSibling);
+              if (!state.hasMoreItems) bar.remove();
+            } else els.chatList.insertBefore(frag, els.chatList.firstChild);
+          };
+          if (typeof preserveScrollOnPrepend === 'function') preserveScrollOnPrepend(insertOlder); else insertOlder();
           state.lastScrollTop = getDistanceFromBottom();
           state.lastOlderLoadAt = Date.now();
         } else if (!state.hasMoreItems && bar) {
@@ -150,6 +150,7 @@
         els.chatList.querySelectorAll(':scope > [data-item-id], :scope > details.process-group, :scope > #load-older-bar')
       );
       if (!nodes.length) return;
+      const savedScrollTop = els.chatScroll ? els.chatScroll.scrollTop : 0;
       const frag = document.createDocumentFragment();
       nodes.forEach((n) => frag.appendChild(n));
       const key = _sessionCacheKey(state.currentProfile, sid);
@@ -163,7 +164,7 @@
         totalItems: state.totalItems,
         itemsOffset: state.itemsOffset,
         hasMoreItems: state.hasMoreItems,
-        scrollTop: els.chatScroll ? els.chatScroll.scrollTop : 0,
+        scrollTop: savedScrollTop,
         fragment: frag,
       });
       while (_sessionViewCache.size > SESSION_VIEW_CACHE_MAX) {
@@ -172,19 +173,25 @@
       }
     }
 
+    function _resetChatViewTransientState() {
+      cancelProgressiveHydration();
+      if (typeof clearStreamingMarkdownRenders === 'function') clearStreamingMarkdownRenders();
+      if (typeof clearPendingCodeHighlights === 'function') clearPendingCodeHighlights();
+      if (typeof resetTurnSpacer === 'function') resetTurnSpacer();
+    }
+    function _clearChatListNodes() {
+      els.chatList.querySelectorAll('[data-item-id], details.process-group, #load-older-bar, #session-switch-placeholder').forEach((el) => el.remove());
+    }
+
     function restoreCachedSessionView(profile, sessionId) {
       const key = _sessionCacheKey(profile, sessionId);
       const entry = _sessionViewCache.get(key);
       if (!entry) return false;
       const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
       _sessionViewCache.delete(key);
-      cancelProgressiveHydration();
-      if (typeof clearStreamingMarkdownRenders === 'function') clearStreamingMarkdownRenders();
-      if (typeof clearPendingCodeHighlights === 'function') clearPendingCodeHighlights();
+      _resetChatViewTransientState();
       state.suppressAutoLoadUntil = Date.now() + 500;
-      els.chatList
-        .querySelectorAll('[data-item-id], details.process-group, #load-older-bar, #session-switch-placeholder')
-        .forEach((el) => el.remove());
+      _clearChatListNodes();
       els.emptyState.classList.add('hidden');
       state.currentSessionId = entry.sessionId;
       if (entry.workdir) state.currentWorkdir = entry.workdir;
@@ -201,10 +208,8 @@
       }
       if (entry.title && els.sessionTitle) els.sessionTitle.textContent = entry.title;
       if (entry.workdir && els.headerDirLabel) els.headerDirLabel.textContent = basenamePath(entry.workdir);
-      els.chatScroll.scrollTop = entry.scrollTop || 0;
-      state.lastScrollTop = getDistanceFromBottom();
-      state.autoScroll = state.lastScrollTop < 90;
-      els.btnScrollBottom.classList.toggle('hidden', state.autoScroll);
+      if (typeof armSessionOpenPinBottom === 'function') armSessionOpenPinBottom();
+      else { els.chatScroll.scrollTop = Math.max(0, (els.chatScroll.scrollHeight || 0) - (els.chatScroll.clientHeight || 0)); state.lastScrollTop = 0; state.autoScroll = true; els.btnScrollBottom.classList.add('hidden'); }
       if (typeof VibeTelemetry !== 'undefined') {
         const durMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
         VibeTelemetry.recordSpan('session_cache_hit', durMs, { items: state.items.length }, { cat: 'perf', warnMs: 50 });
@@ -213,18 +218,14 @@
     }
 
     function showSessionSwitchPlaceholder(title, workdir) {
-      cancelProgressiveHydration();
-      if (typeof clearStreamingMarkdownRenders === 'function') clearStreamingMarkdownRenders();
-      if (typeof clearPendingCodeHighlights === 'function') clearPendingCodeHighlights();
+      _resetChatViewTransientState();
       state.items = [];
       state.itemsById.clear();
       state.totalItems = 0;
       state.itemsOffset = 0;
       state.hasMoreItems = false;
       state.loadingOlderItems = false;
-      els.chatList
-        .querySelectorAll('[data-item-id], details.process-group, #load-older-bar, #session-switch-placeholder')
-        .forEach((el) => el.remove());
+      _clearChatListNodes();
       els.emptyState.classList.add('hidden');
       if (title && els.sessionTitle) els.sessionTitle.textContent = title;
       if (workdir && els.headerDirLabel) els.headerDirLabel.textContent = basenamePath(workdir);
@@ -238,15 +239,11 @@
 
     function renderAllItems(items) {
       const renderStarted = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      cancelProgressiveHydration();
-      if (typeof clearStreamingMarkdownRenders === 'function') clearStreamingMarkdownRenders();
-      if (typeof clearPendingCodeHighlights === 'function') clearPendingCodeHighlights();
+      _resetChatViewTransientState();
       state.suppressAutoLoadUntil = Date.now() + 600;
       state.items = items || [];
       state.itemsById.clear();
-      els.chatList
-        .querySelectorAll('[data-item-id], details.process-group, #load-older-bar, #session-switch-placeholder')
-        .forEach((el) => el.remove());
+      _clearChatListNodes();
 
       if (!state.items.length) {
         els.emptyState.classList.remove('hidden');
@@ -255,9 +252,7 @@
         return;
       }
       els.emptyState.classList.add('hidden');
-      for (const it of state.items) {
-        state.itemsById.set(it.id, it);
-      }
+      for (const it of state.items) state.itemsById.set(it.id, it);
 
       const tailStart =
         state.items.length > PROGRESSIVE_THRESHOLD
@@ -283,16 +278,17 @@
       });
 
       els.chatList.appendChild(frag);
-      // With column-reverse, scrollTop=0 is natively the bottom — zero jump, zero flash
-      els.chatScroll.scrollTop = 0;
-      state.lastScrollTop = 0;
-      state.autoScroll = true;
-      els.btnScrollBottom.classList.add('hidden');
+      const pinBottom = () => {
+        if (typeof scrollToBottom === 'function') scrollToBottom(true);
+        else els.chatScroll.scrollTop = Math.max(0, (els.chatScroll.scrollHeight || 0) - (els.chatScroll.clientHeight || 0));
+      };
+      if (typeof armSessionOpenPinBottom === 'function') armSessionOpenPinBottom();
+      else { pinBottom(); state.lastScrollTop = 0; state.autoScroll = true; els.btnScrollBottom.classList.add('hidden'); }
 
+      const myToken = _progressiveHydrateToken;
+      const scheduleNext = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
       if (tailStart > 0) {
-        const myToken = _progressiveHydrateToken;
         let cursor = tailStart;
-        const scheduleNext = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
         const mountRange = (start, end) => {
           if (start >= end) return;
           const chunkFrag = document.createDocumentFragment();
@@ -302,7 +298,10 @@
             grp.open = false;
             updateProcessGroupSummary(grp);
           });
-          els.chatList.insertBefore(chunkFrag, _chatListFirstMessageAnchor());
+          const insertChunk = () => els.chatList.insertBefore(chunkFrag, _chatListFirstMessageAnchor());
+          if (state.autoScroll) { insertChunk(); pinBottom(); }
+          else if (typeof preserveScrollOnPrepend === 'function') preserveScrollOnPrepend(insertChunk);
+          else insertChunk();
         };
         const hydrateChunk = () => {
           _progressiveHydrateRaf = null;
@@ -321,6 +320,8 @@
           }
         };
         _progressiveHydrateRaf = scheduleNext(hydrateChunk);
+      } else {
+        scheduleNext(() => { if (myToken === _progressiveHydrateToken && state.autoScroll) pinBottom(); });
       }
       if (typeof VibeTelemetry !== 'undefined') {
         const durMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - renderStarted;

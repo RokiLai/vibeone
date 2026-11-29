@@ -14,6 +14,7 @@ os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-master-token")
 import server
 from relay.rooms import RelayRoomRegistry
 from vibeone.relay_client import RelayBridgeClient, normalize_relay_host_ws_url
+from vibeone.relay_store import RelayClientStore
 from vibeone.relay_crypto import (
     RelayIdentity,
     decrypt_frame,
@@ -58,15 +59,26 @@ class RelayCryptoAndRoomTest(unittest.TestCase):
             self.assertEqual(ident1.device_id, ident2.device_id)
             self.assertEqual(ident1.public_key_b64, ident2.public_key_b64)
             self.assertEqual(ident1.host_secret, ident2.host_secret)
+            self.assertTrue(ident1.pair_code)
+            self.assertEqual(ident1.pair_code, ident2.pair_code)
 
-        rooms = RelayRoomRegistry(pair_ttl_seconds=120)
+            rotated = ident1.rotate_pair_code(id_path)
+            ident3 = RelayIdentity.load_or_create(id_path)
+            self.assertEqual(rotated, ident3.pair_code)
+
+        rooms = RelayRoomRegistry()
         dummy_ws = object()
         rooms.register_host("dev_1", "pub_host", "sec_1", dummy_ws)
-        entry = rooms.create_pair_code("dev_1")
-        looked = rooms.lookup_pair_code(entry.code.replace("-", "").lower())
-        self.assertIsNotNone(looked)
-        self.assertEqual(looked.device_id, "dev_1")
-        self.assertEqual(looked.host_pub_b64, "pub_host")
+        entry = rooms.create_pair_code("dev_1", preferred_code="TEAM-8888")
+        self.assertEqual(entry.code, "TEAM-8888")
+        self.assertEqual(entry.expires_at, 0.0)
+        # Reusable across multiple devices without consuming
+        for _ in range(3):
+            looked = rooms.lookup_pair_code("team8888")
+            self.assertIsNotNone(looked)
+            self.assertEqual(looked.device_id, "dev_1")
+            self.assertEqual(looked.host_pub_b64, "pub_host")
+            self.assertTrue(rooms.verify_pair_code("team-8888", "dev_1"))
 
         with self.assertRaises(PermissionError):
             rooms.register_host("dev_1", "pub_evil", "wrong_secret", object())
@@ -115,7 +127,7 @@ class RelayBridgeE2ETest(unittest.IsolatedAsyncioTestCase):
                 fake_relay_send_from_host,
             )
             await bridge.handle_relay_message(
-                {"type": "client_joined", "client_id": cli_id, "public_key_b64": cli_pub},
+                {"type": "client_joined", "client_id": cli_id, "public_key_b64": cli_pub, "paired": True},
                 fake_relay_send_from_host,
             )
 
@@ -194,6 +206,87 @@ class RelayBridgeE2ETest(unittest.IsolatedAsyncioTestCase):
             serialized = json.dumps(relay_observed_envelopes)
             for secret_word in ("/api/auth/check", '"ok":true', '"pong"', '"ping"'):
                 self.assertNotIn(secret_word, serialized)
+
+    async def test_unauthorized_client_receives_client_rejected(self):
+        with tempfile.TemporaryDirectory(prefix="vibeone-relay-rej-") as tmp:
+            bridge = RelayBridgeClient(
+                app=server.app,
+                relay_url="ws://127.0.0.1:8766",
+                identity_path=Path(tmp) / "relay_identity.json",
+                auth_token=server.config.VIBEONE_WEB_TOKEN,
+            )
+            _, cli_pub = generate_keypair()
+            sent: List[Dict[str, Any]] = []
+
+            async def fake_send(msg: Dict[str, Any]) -> None:
+                sent.append(msg)
+
+            await bridge.handle_relay_message(
+                {"type": "client_joined", "client_id": "cli_unauth", "public_key_b64": cli_pub, "paired": False},
+                fake_send,
+            )
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0]["type"], "client_rejected")
+            self.assertEqual(sent[0]["client_id"], "cli_unauth")
+            await bridge.stop()
+
+    async def test_set_pair_code_revokes_all_previous_clients(self):
+        with tempfile.TemporaryDirectory(prefix="vibeone-relay-setcode-") as tmp:
+            id_path = Path(tmp) / "relay_identity.json"
+            bridge = RelayBridgeClient(
+                app=server.app,
+                relay_url="ws://127.0.0.1:8766",
+                identity_path=id_path,
+                auth_token=server.config.VIBEONE_WEB_TOKEN,
+                client_store=RelayClientStore(Path(tmp) / "relay.db"),
+            )
+            ws_sent: List[Dict[str, Any]] = []
+
+            class DummyWs:
+                async def send(self, text: str) -> None:
+                    ws_sent.append(json.loads(text))
+
+                async def close(self) -> None:
+                    pass
+
+            bridge._active_ws = DummyWs()
+            bridge.connected = True
+            _, pub1 = generate_keypair()
+            _, pub2 = generate_keypair()
+
+            async def noop_send(_msg: Dict[str, Any]) -> None:
+                pass
+
+            await bridge.handle_relay_message(
+                {"type": "client_joined", "client_id": "cli_a", "public_key_b64": pub1, "paired": True},
+                noop_send,
+            )
+            await bridge.handle_relay_message(
+                {"type": "client_joined", "client_id": "cli_b", "public_key_b64": pub2, "paired": True},
+                noop_send,
+            )
+            self.assertEqual(len(bridge._client_keys), 2)
+
+            with self.assertRaises(ValueError):
+                await bridge.set_pair_code("ab")
+
+            ok, new_code, revoked = await bridge.set_pair_code("my-team-2026")
+            self.assertTrue(ok)
+            self.assertEqual(new_code, "MY-TEAM-2026")
+            self.assertEqual(revoked, 2)
+            self.assertEqual(len(bridge._client_keys), 0)
+            self.assertEqual(RelayIdentity.load_or_create(id_path).pair_code, "MY-TEAM-2026")
+
+            rejected_ids = {m["client_id"] for m in ws_sent if m.get("type") == "client_rejected"}
+            self.assertEqual(rejected_ids, {"cli_a", "cli_b"})
+            pair_msgs = [m for m in ws_sent if m.get("type") == "request_pair_code"]
+            self.assertEqual(len(pair_msgs), 1)
+            self.assertEqual(pair_msgs[0]["pair_code"], "MY-TEAM-2026")
+
+            # Previously paired client must now be rejected
+            for row in bridge.list_clients():
+                self.assertTrue(row["revoked"])
+            await bridge.stop()
 
 
 if __name__ == "__main__":

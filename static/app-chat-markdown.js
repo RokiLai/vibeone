@@ -139,6 +139,8 @@
           ? requestAnimationFrame
           : (fn) => setTimeout(fn, 16);
         _codeHighlightRaf = schedule(_flushCodeHighlights);
+      } else if (typeof isSessionOpenPinBottomActive === 'function' && isSessionOpenPinBottomActive()) {
+        scrollToBottom(true);
       }
     }
 
@@ -162,15 +164,22 @@
     function renderMarkdownInto(container, markdownText, opts = {}) {
       const deferHighlight = Boolean(opts && opts.deferHighlight);
       const skipHighlight = Boolean(opts && opts.skipHighlight);
-      const rawHtml = marked.parse(markdownText || '');
+      const math =
+        typeof extractMarkdownMath === 'function'
+          ? extractMarkdownMath(markdownText || '')
+          : { text: markdownText || '', slots: [] };
+      const rawHtml = marked.parse(math.text);
       const safeHtml = window.DOMPurify
         ? window.DOMPurify.sanitize(rawHtml, {
             USE_PROFILES: { html: true },
             ALLOWED_URI_REGEXP: SAFE_MARKDOWN_URI_RE,
             FORBID_TAGS: ['style', 'form', 'input', 'textarea', 'select', 'button', 'iframe', 'object', 'embed'],
           })
-        : escapeHtml(markdownText || '');
-      container.innerHTML = safeHtml;
+        : escapeHtml(math.text);
+      container.innerHTML =
+        typeof restoreMarkdownMath === 'function' && math.slots.length
+          ? restoreMarkdownMath(safeHtml, math.slots)
+          : safeHtml;
       if (container.dataset) container.dataset.renderedLen = String((markdownText || '').length);
       decorateMarkdownLinks(container);
 
@@ -218,16 +227,17 @@
     }
 
     // =========================================================================
-    // Scrolling Helper (column-reverse: scrollTop=0 is BOTTOM, negative goes UP)
+    // Scrolling Helper (normal top-down flow: scrollTop=0 is TOP)
     // =========================================================================
     function getDistanceFromBottom() {
-      return Math.abs(els.chatScroll.scrollTop);
+      const el = els.chatScroll;
+      if (!el) return 0;
+      const scrollMax = Math.max(0, (el.scrollHeight || 0) - (el.clientHeight || 0));
+      return Math.max(0, scrollMax - (el.scrollTop || 0));
     }
 
     function getDistanceFromTop() {
-      const el = els.chatScroll;
-      const scrollMax = Math.max(0, el.scrollHeight - el.clientHeight);
-      return Math.max(0, scrollMax - Math.abs(el.scrollTop));
+      return Math.max(0, (els.chatScroll && els.chatScroll.scrollTop) || 0);
     }
 
     function isNearBottom() {
@@ -237,19 +247,97 @@
     let _chatUserTouching = false;
     let _chatTouchStartY = 0;
 
+    function syncScrollBottomBtn() {
+      if (!els.btnScrollBottom) return;
+      const nearBtn = getDistanceFromBottom() < 90;
+      if (nearBtn !== _lastNearBottom) {
+        _lastNearBottom = nearBtn;
+        els.btnScrollBottom.classList.toggle('hidden', nearBtn);
+      }
+    }
+
+    function resetTurnSpacer() {
+      state.turnAnchorNode = null;
+      if (els.chatList && els.chatList.style) {
+        els.chatList.style.paddingBottom = '';
+      }
+    }
+
+    function updateTurnSpacer() {
+      const anchor = state.turnAnchorNode;
+      if (!anchor || !anchor.isConnected || !els.chatScroll || !els.chatList) return;
+      const viewportH = els.chatScroll.clientHeight || 0;
+      if (viewportH <= 0) return;
+      const topGap = 12;
+      const anchorTop = anchor.offsetTop || 0;
+      let tailBottom = anchorTop + (anchor.offsetHeight || 0);
+      let sib = anchor.nextElementSibling;
+      while (sib) {
+        tailBottom = Math.max(tailBottom, (sib.offsetTop || 0) + (sib.offsetHeight || 0));
+        sib = sib.nextElementSibling;
+      }
+      const turnContentH = Math.max(0, tailBottom - anchorTop);
+      const needed = Math.max(24, viewportH - topGap - turnContentH);
+      els.chatList.style.paddingBottom = `${needed}px`;
+    }
+
+    function pinUserMessageToTop(node) {
+      if (!node || !node.isConnected || !els.chatScroll || !els.chatList) return;
+      state.turnAnchorNode = node;
+      updateTurnSpacer();
+      const targetTop = Math.max(0, (node.offsetTop || 0) - 12);
+      state.suppressAutoLoadUntil = Math.max(state.suppressAutoLoadUntil || 0, Date.now() + 300);
+      els.chatScroll.scrollTop = targetTop;
+      state.lastScrollTop = getDistanceFromBottom();
+      state.autoScroll = false;
+      syncScrollBottomBtn();
+    }
+
+    function preserveScrollOnPrepend(mutateFn) {
+      const el = els.chatScroll;
+      const prevH = (el && el.scrollHeight) || 0;
+      const prevTop = (el && el.scrollTop) || 0;
+      mutateFn();
+      const added = ((el && el.scrollHeight) || 0) - prevH;
+      if (el && added !== 0) el.scrollTop = prevTop + added;
+    }
+
+    function clearSessionOpenPinBottom() {
+      state.sessionPinBottomUntil = 0;
+    }
+
+    function isSessionOpenPinBottomActive() {
+      return Boolean(state.autoScroll && (state.sessionPinBottomUntil || 0) > Date.now());
+    }
+
+    function armSessionOpenPinBottom(ms = 900) {
+      state.autoScroll = true;
+      state.sessionPinBottomUntil = Date.now() + ms;
+      scrollToBottom(true);
+      const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+      schedule(() => {
+        if (isSessionOpenPinBottomActive()) scrollToBottom(true);
+      });
+    }
+
     function scrollToBottom(force = false) {
+      const el = els.chatScroll;
+      if (!el) return;
+      const target = Math.max(0, (el.scrollHeight || 0) - (el.clientHeight || 0));
       if (force) {
-        if (Math.abs(els.chatScroll.scrollTop) >= 1) {
-          els.chatScroll.scrollTop = 0;
+        state.programmaticScrollUntil = Date.now() + 120;
+        if (Math.abs((el.scrollTop || 0) - target) >= 1) {
+          el.scrollTop = target;
         }
         state.lastScrollTop = 0;
+        _lastNearBottom = true;
+        if (els.btnScrollBottom) els.btnScrollBottom.classList.add('hidden');
         return;
       }
       if (!state.autoScroll || _chatUserTouching) return;
-      // column-reverse natively pins scrollTop=0 at bottom; skip redundant writes
-      // so iOS WKWebView touch/momentum scrolling is never cancelled mid-gesture.
-      if (Math.abs(els.chatScroll.scrollTop) >= 1) {
-        els.chatScroll.scrollTop = 0;
+      state.programmaticScrollUntil = Date.now() + 120;
+      if (Math.abs((el.scrollTop || 0) - target) >= 1) {
+        el.scrollTop = target;
       }
       state.lastScrollTop = 0;
     }
@@ -315,6 +403,7 @@
       els.chatScroll.addEventListener(
         'touchstart',
         (e) => {
+          clearSessionOpenPinBottom();
           _chatUserTouching = true;
           _chatTouchStartY = e.touches && e.touches[0] ? e.touches[0].clientY : 0;
         },
@@ -340,9 +429,27 @@
       els.chatScroll.addEventListener(
         'wheel',
         (e) => {
+          clearSessionOpenPinBottom();
           if (e && e.deltaY < 0) state.autoScroll = false;
         },
         { passive: true }
+      );
+      els.chatScroll.addEventListener(
+        'pointerdown',
+        () => clearSessionOpenPinBottom(),
+        { passive: true }
+      );
+    }
+
+    if (els.chatList && typeof els.chatList.addEventListener === 'function') {
+      els.chatList.addEventListener(
+        'load',
+        (e) => {
+          if (e && e.target && e.target.tagName === 'IMG' && isSessionOpenPinBottomActive()) {
+            scrollToBottom(true);
+          }
+        },
+        true
       );
     }
 
@@ -350,12 +457,15 @@
       'scroll',
       () => {
         const distBottom = getDistanceFromBottom();
-        if (distBottom > state.lastScrollTop + 2 && distBottom > 8) {
-          state.autoScroll = false;
-        } else if (!_chatUserTouching && distBottom < 24) {
-          state.autoScroll = true;
-        } else if (distBottom >= 90) {
-          state.autoScroll = false;
+        if (Date.now() >= (state.programmaticScrollUntil || 0)) {
+          if (distBottom > state.lastScrollTop + 2 && distBottom > 8) {
+            state.autoScroll = false;
+            clearSessionOpenPinBottom();
+          } else if (!_chatUserTouching && distBottom < 24) {
+            state.autoScroll = true;
+          } else if (distBottom >= 90) {
+            state.autoScroll = false;
+          }
         }
         if (_chatScrollRaf !== null) return;
         const schedule =

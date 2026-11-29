@@ -41,6 +41,7 @@ class PasskeyRegisterVerifyRequest(BaseModel):
     attestationObject: str
     clientDataJSON: str
     label: str = ""
+    bind_token: str = ""
 
 
 class PasskeyLoginVerifyRequest(BaseModel):

@@ -73,7 +73,7 @@ class RelayPhase4Test(unittest.IsolatedAsyncioTestCase):
                 await inbox.put(env)
 
             await bridge.handle_relay_message(
-                {"type": "client_joined", "client_id": cli_id, "public_key_b64": cli_pub},
+                {"type": "client_joined", "client_id": cli_id, "public_key_b64": cli_pub, "paired": True},
                 send_fn,
             )
 
@@ -125,10 +125,14 @@ class RelayPhase4Test(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(listed[0]["online"])
 
             await bridge.handle_relay_message(
-                {"type": "client_joined", "client_id": cli_id, "public_key_b64": cli_pub},
+                {"type": "client_joined", "client_id": cli_id, "public_key_b64": cli_pub, "paired": True},
                 send_fn,
             )
             self.assertNotIn(cli_id, bridge._client_keys)
+
+            # Purge revoked clients removes them from SQLite
+            self.assertEqual(store.purge_revoked_clients(), 1)
+            self.assertEqual(bridge.list_clients(), [])
 
     async def test_relay_zero_content_push_auth_and_subscribe(self):
         rooms = RelayRoomRegistry()

@@ -22,9 +22,29 @@
     window.addEventListener('resize', syncAppViewportHeight);
     window.addEventListener('orientationchange', () => setTimeout(syncAppViewportHeight, 120));
 
-    // Boot (auto-pair if ?relay_code=... is present in URL)
-    if (typeof VibeRelayUi !== 'undefined' && typeof VibeRelayUi.maybeAutoPairFromUrl === 'function') {
-      VibeRelayUi.maybeAutoPairFromUrl().finally(() => checkAuthAndBoot());
-    } else {
-      checkAuthAndBoot();
-    }
+    // Boot (restore backup credentials & auto-pair if ?relay_code=... is present in URL)
+    (async () => {
+      try {
+        if (typeof VibeRelay !== 'undefined' && typeof VibeRelay.restoreFromBackup === 'function') {
+          await VibeRelay.restoreFromBackup();
+        }
+        if (typeof VibeRelayUi !== 'undefined' && typeof VibeRelayUi.renderModeBadge === 'function') {
+          VibeRelayUi.renderModeBadge();
+        }
+        if (typeof VibeRelayUi !== 'undefined' && typeof VibeRelayUi.maybeAutoPairFromUrl === 'function') {
+          await VibeRelayUi.maybeAutoPairFromUrl();
+        }
+      } catch (_) {}
+      if (typeof VibeRelayAuth !== 'undefined' && typeof VibeRelayAuth.initBindFromUrlIfPresent === 'function' && VibeRelayAuth.initBindFromUrlIfPresent()) {
+        return;
+      }
+      if (typeof VibeDirectPasskeyQr !== 'undefined' && typeof VibeDirectPasskeyQr.initBindFromUrlIfPresent === 'function' && VibeDirectPasskeyQr.initBindFromUrlIfPresent()) {
+        return;
+      }
+      await checkAuthAndBoot();
+      if (!state.booted && typeof location !== 'undefined' && new URLSearchParams(location.search || '').get('relay_approve')) {
+        if (typeof showOfflineOverlay === 'function') {
+          showOfflineOverlay('正在授权新设备登录，请先点击「Passkey 一键连接」验证身份，验证后将自动授权。', { rejected: true });
+        }
+      }
+    })();

@@ -53,6 +53,9 @@ class IndexTemplateAssemblyTest(unittest.TestCase):
         harness = f"""
 const renderCalls = [];
 let highlightCalls = 0;
+let scrollBottomCalls = 0;
+let spacerUpdates = 0;
+let btnSyncs = 0;
 let rafQueue = [];
 let timeouts = [];
 const state = {{ itemsById: new Map(), renderTimers: new Map() }};
@@ -61,7 +64,9 @@ function requestAnimationFrame(fn) {{ rafQueue.push(fn); return rafQueue.length;
 function cancelAnimationFrame() {{}}
 function setTimeout(fn, ms) {{ timeouts.push({{ fn, ms }}); return timeouts.length; }}
 function clearTimeout() {{}}
-function scrollToBottom() {{}}
+function scrollToBottom() {{ scrollBottomCalls += 1; }}
+function updateTurnSpacer() {{ spacerUpdates += 1; }}
+function syncScrollBottomBtn() {{ btnSyncs += 1; }}
 function renderMarkdownInto(body, text, opts) {{ renderCalls.push({{ text, opts }}); }}
 function highlightUnmarkedCodeIn() {{ highlightCalls += 1; }}
 {render_js}
@@ -71,23 +76,168 @@ state.itemsById.set('a1', item);
 scheduleStreamingMarkdownRender(item, body);
 item.text = 'hello world streaming';
 scheduleStreamingMarkdownRender(item, body);
-// Drain smooth rAF frames until caught up
-let guard = 0;
-while (rafQueue.length && guard < 40) {{
-  guard += 1;
-  const fn = rafQueue.shift();
-  fn();
-}}
+// Single rAF should render the full latest text immediately without typewriter slicing
+const rafCountBefore = rafQueue.length;
+const fn = rafQueue.shift();
+fn();
 const callsDuringStream = renderCalls.slice();
-flushStreamingMarkdownRenders({{ highlight: true }});
-print(JSON.stringify({{ callsDuringStream, totalRenderCalls: renderCalls.length, highlightCalls }}));
+const remainingRafAfterFirstFrame = rafQueue.length;
+// Next delta before turn_end should be flushed immediately by finishStreamingMarkdownRenders
+item.text = 'hello world streaming done';
+scheduleStreamingMarkdownRender(item, body);
+finishStreamingMarkdownRenders();
+print(JSON.stringify({{
+  rafCountBefore,
+  remainingRafAfterFirstFrame,
+  callsDuringStream,
+  totalRenderCalls: renderCalls.length,
+  lastRender: renderCalls[renderCalls.length - 1],
+  highlightCalls,
+  scrollBottomCalls,
+  spacerUpdates,
+  btnSyncs,
+}}));
 """
         res = subprocess.run([jsc, "-e", harness], capture_output=True, text=True, check=True)
         out = json.loads(res.stdout.strip())
-        self.assertGreater(len(out["callsDuringStream"]), 1)
-        self.assertEqual(out["callsDuringStream"][-1]["text"], "hello world streaming")
-        self.assertTrue(all(c["opts"]["skipHighlight"] for c in out["callsDuringStream"]))
-        self.assertEqual(out["highlightCalls"], 1)
+        self.assertEqual(out["rafCountBefore"], 1)
+        self.assertEqual(out["remainingRafAfterFirstFrame"], 0)
+        self.assertEqual(len(out["callsDuringStream"]), 1)
+        self.assertEqual(out["callsDuringStream"][0]["text"], "hello world streaming")
+        self.assertTrue(out["callsDuringStream"][0]["opts"]["skipHighlight"])
+        self.assertEqual(out["totalRenderCalls"], 2)
+        self.assertEqual(out["lastRender"]["text"], "hello world streaming done")
+        self.assertTrue(out["lastRender"]["opts"]["deferHighlight"])
+        self.assertFalse(out["lastRender"]["opts"]["skipHighlight"])
+        self.assertEqual(out["scrollBottomCalls"], 0)
+        self.assertGreaterEqual(out["spacerUpdates"], 2)
+        self.assertGreaterEqual(out["btnSyncs"], 2)
+
+    def test_normal_flow_scroll_helpers_pin_user_and_preserve_prepend(self):
+        jsc = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
+        if not os.path.isfile(jsc):
+            jsc = shutil.which("jsc") or ""
+        if not jsc:
+            self.skipTest("JavaScriptCore (jsc) not available")
+
+        md_js = (ROOT / "static" / "app-chat-markdown.js").read_text(encoding="utf-8")
+        harness = f"""
+const state = {{ lastScrollTop: 0, autoScroll: true, suppressAutoLoadUntil: 0, lastOlderLoadAt: 0, hasMoreItems: false, loadingOlderItems: false, items: [] }};
+const chatScroll = {{ scrollTop: 1000, scrollHeight: 1700, clientHeight: 700, addEventListener() {{}} }};
+const chatList = {{ style: {{ paddingBottom: '' }}, children: [] }};
+const btnScrollBottom = {{ hidden: true, classList: {{ add() {{ btnScrollBottom.hidden = true; }}, toggle(c, v) {{ btnScrollBottom.hidden = Boolean(v); }} }}, addEventListener() {{}} }};
+const els = {{ chatScroll, chatList, btnScrollBottom }};
+{md_js}
+const userNode = {{ isConnected: true, offsetTop: 1600, offsetHeight: 60, nextElementSibling: null }};
+pinUserMessageToTop(userNode);
+const pinnedTop = chatScroll.scrollTop;
+const initialPadding = chatList.style.paddingBottom;
+// Simulate assistant reply growing to 300px below userNode
+const replyNode = {{ offsetTop: 1672, offsetHeight: 300, nextElementSibling: null }};
+userNode.nextElementSibling = replyNode;
+updateTurnSpacer();
+const shrunkPadding = chatList.style.paddingBottom;
+// Simulate prepending 500px of older messages at top
+chatScroll.scrollTop = 200;
+preserveScrollOnPrepend(() => {{ chatScroll.scrollHeight += 500; }});
+const afterPrependTop = chatScroll.scrollTop;
+print(JSON.stringify({{ pinnedTop, initialPadding, shrunkPadding, afterPrependTop, distBottom: getDistanceFromBottom(), distTop: getDistanceFromTop() }}));
+"""
+        res = subprocess.run([jsc, "-e", harness], capture_output=True, text=True, check=True)
+        out = json.loads(res.stdout.strip())
+        self.assertEqual(out["pinnedTop"], 1588)
+        self.assertEqual(out["initialPadding"], "628px")
+        self.assertEqual(out["shrunkPadding"], "316px")
+        self.assertEqual(out["afterPrependTop"], 700)
+        self.assertEqual(out["distTop"], 700)
+
+    def test_session_open_pin_bottom_survives_programmatic_scroll_and_cancels_on_user_input(self):
+        jsc = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
+        if not os.path.isfile(jsc):
+            jsc = shutil.which("jsc") or ""
+        if not jsc:
+            self.skipTest("JavaScriptCore (jsc) not available")
+
+        md_js = (ROOT / "static" / "app-chat-markdown.js").read_text(encoding="utf-8")
+        harness = f"""
+const listeners = {{}};
+const rafQueue = [];
+function requestAnimationFrame(fn) {{ rafQueue.push(fn); return rafQueue.length; }}
+const state = {{ lastScrollTop: 0, autoScroll: false, suppressAutoLoadUntil: 0, lastOlderLoadAt: 0, hasMoreItems: false, loadingOlderItems: false, items: [] }};
+const chatScroll = {{
+  scrollTop: 0,
+  scrollHeight: 2000,
+  clientHeight: 700,
+  addEventListener(ev, fn) {{ listeners[ev] = fn; }},
+}};
+const chatList = {{ style: {{ paddingBottom: '' }}, children: [], addEventListener() {{}} }};
+const btnScrollBottom = {{ hidden: false, classList: {{ add() {{ btnScrollBottom.hidden = true; }}, toggle(c, v) {{ btnScrollBottom.hidden = Boolean(v); }} }}, addEventListener() {{}} }};
+const els = {{ chatScroll, chatList, btnScrollBottom }};
+{md_js}
+armSessionOpenPinBottom(900);
+const topAfterArm = chatScroll.scrollTop;
+// Simulate late layout expansion + programmatic scroll event while pinned
+chatScroll.scrollHeight = 2400;
+listeners.scroll();
+const activeAfterProgrammaticScroll = isSessionOpenPinBottomActive();
+while (rafQueue.length) rafQueue.shift()();
+const topAfterRaf = chatScroll.scrollTop;
+// User wheel event cancels pin-bottom immediately
+listeners.wheel({{ deltaY: -40 }});
+const activeAfterWheel = isSessionOpenPinBottomActive();
+print(JSON.stringify({{ topAfterArm, activeAfterProgrammaticScroll, topAfterRaf, activeAfterWheel }}));
+"""
+        res = subprocess.run([jsc, "-e", harness], capture_output=True, text=True, check=True)
+        out = json.loads(res.stdout.strip())
+        self.assertEqual(out["topAfterArm"], 1300)
+        self.assertTrue(out["activeAfterProgrammaticScroll"])
+        self.assertEqual(out["topAfterRaf"], 1700)
+        self.assertFalse(out["activeAfterWheel"])
+
+    def test_katex_math_extraction_and_rendering(self):
+        jsc = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
+        if not os.path.isfile(jsc):
+            jsc = shutil.which("jsc") or ""
+        if not jsc:
+            self.skipTest("JavaScriptCore (jsc) not available")
+
+        katex_js = (ROOT / "vendor" / "katex.min.js").read_text(encoding="utf-8")
+        math_js = (ROOT / "static" / "app-chat-math.js").read_text(encoding="utf-8")
+        harness = f"""
+const window = globalThis;
+function escapeHtml(s) {{ return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }}
+{katex_js}
+{math_js}
+const src = [
+  'Inline $a_1 + b_2$ and \\\\(x^2\\\\).',
+  'Code `$PATH` and:',
+  '```bash',
+  'echo $HOME + $USER',
+  '```',
+  'Price is $5 or \\\\$10.',
+  '$$\\\\lim_{{x \\\\to a}} \\\\frac{{f(x)}}{{g(x)}} = L$$',
+].join('\\n');
+const extracted = extractMarkdownMath(src);
+const rendered = restoreMarkdownMath(extracted.text, extracted.slots);
+print(JSON.stringify({{
+  slotCount: extracted.slots.length,
+  hasKatexInline: rendered.includes('class="katex"'),
+  hasKatexDisplay: rendered.includes('class="katex-display"'),
+  keptInlineCode: rendered.includes('`$PATH`'),
+  keptFenceCode: rendered.includes('echo $HOME + $USER'),
+  keptPrice: rendered.includes('Price is $5'),
+  noPlaceholdersLeft: !rendered.includes('@@VIBEMATH'),
+}}));
+"""
+        res = subprocess.run([jsc, "-e", harness], capture_output=True, text=True, check=True)
+        out = json.loads(res.stdout.strip())
+        self.assertEqual(out["slotCount"], 3)
+        self.assertTrue(out["hasKatexInline"])
+        self.assertTrue(out["hasKatexDisplay"])
+        self.assertTrue(out["keptInlineCode"])
+        self.assertTrue(out["keptFenceCode"])
+        self.assertTrue(out["keptPrice"])
+        self.assertTrue(out["noPlaceholdersLeft"])
 
     def test_progressive_chat_hydration_renders_tail_first_then_chunks(self):
         jsc = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"

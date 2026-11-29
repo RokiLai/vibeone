@@ -3,6 +3,8 @@
     // =========================================================================
     const VibeTransport = (() => {
       const STORAGE_KEY = 'vibeone_transport_v1';
+      const IDB_NAME = 'vibeone_kv_v1';
+      const IDB_STORE = 'kv';
       const DEFAULT_CONFIG = Object.freeze({
         mode: 'direct',
         baseUrl: '',
@@ -12,6 +14,76 @@
       });
 
       const drivers = new Map();
+      let idbPromise = null;
+
+      function openKvDb() {
+        if (idbPromise) return idbPromise;
+        if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+        idbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open(IDB_NAME, 1);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (_) {
+            resolve(null);
+          }
+        });
+        return idbPromise;
+      }
+
+      async function idbGet(key) {
+        const db = await openKvDb();
+        if (!db) return null;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(IDB_STORE, 'readonly');
+            const req = tx.objectStore(IDB_STORE).get(key);
+            req.onsuccess = () => resolve(req.result ?? null);
+            req.onerror = () => resolve(null);
+          } catch (_) {
+            resolve(null);
+          }
+        });
+      }
+
+      async function idbPut(key, val) {
+        const db = await openKvDb();
+        if (!db) return;
+        try {
+          if (typeof navigator !== 'undefined' && navigator.storage && navigator.storage.persist) {
+            navigator.storage.persist().catch(() => {});
+          }
+        } catch (_) {}
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).put(val, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch (_) {
+            resolve();
+          }
+        });
+      }
+
+      async function idbDelete(key) {
+        const db = await openKvDb();
+        if (!db) return;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).delete(key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch (_) {
+            resolve();
+          }
+        });
+      }
 
       function normalizeBaseUrl(raw) {
         const s = String(raw || '').trim();
@@ -58,6 +130,7 @@
             window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
           }
         } catch (_) {}
+        idbPut(STORAGE_KEY, config).catch(() => {});
         return getConfig();
       }
 
@@ -68,6 +141,21 @@
             window.localStorage.removeItem(STORAGE_KEY);
           }
         } catch (_) {}
+        idbDelete(STORAGE_KEY).catch(() => {});
+        return getConfig();
+      }
+
+      async function restoreConfigFromBackup() {
+        if (config.mode === 'relay' && config.deviceId) return getConfig();
+        const saved = await idbGet(STORAGE_KEY);
+        if (saved && saved.mode === 'relay' && saved.deviceId) {
+          config = sanitizeConfig(saved);
+          try {
+            if (typeof window !== 'undefined' && window.localStorage) {
+              window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+            }
+          } catch (_) {}
+        }
         return getConfig();
       }
 
@@ -171,6 +259,10 @@
         getConfig,
         setConfig,
         resetConfig,
+        restoreConfigFromBackup,
+        idbGet,
+        idbPut,
+        idbDelete,
         registerDriver,
         resolveHttpUrl,
         resolveWsUrl,

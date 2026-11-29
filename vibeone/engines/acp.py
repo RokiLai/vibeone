@@ -6,6 +6,7 @@ from .. import config
 from .acp_parts.history import ACPHistoryMixin
 from .acp_parts.lifecycle import ACPLifecycleMixin
 from .acp_parts.notifications import ACPNotificationsMixin
+from .acp_parts.recovery import ACPRecoveryMixin
 from .acp_parts.rpc import ACPRpcMixin
 from .acp_parts.session_ops import ACPSessionOpsMixin
 from .acp_parts.sessions import ACPSessionsMixin
@@ -24,6 +25,7 @@ __all__ = [
 
 class AgyACPManager(
     ACPLifecycleMixin,
+    ACPRecoveryMixin,
     ACPHistoryMixin,
     ACPVisibilityMixin,
     ACPSessionsMixin,

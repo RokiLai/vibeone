@@ -1,12 +1,16 @@
 """Authentication, login/logout, and WebAuthn passkey HTTP routes."""
 
+import inspect
 import json
 import secrets
 import time
-from typing import Any, Callable, Dict, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from relay.qr import render_qr_svg
 
 from .. import auth_http, config, passkey
 from ..schemas import (
@@ -15,8 +19,34 @@ from ..schemas import (
     PasskeyRegisterVerifyRequest,
 )
 
+
+class DirectPasskeyBindQrRequest(BaseModel):
+    public_url: str
+
+
+class DirectPasskeyRegOptionsRequest(BaseModel):
+    bind_token: str = ""
+
+
 _PASSKEY_CHALLENGES: Dict[str, Dict[str, Any]] = {}
 _PASSKEY_CHALLENGE_TTL = 300.0
+_DIRECT_BIND_TOKENS: Dict[str, float] = {}
+
+
+def _prune_bind_tokens() -> None:
+    now = time.time()
+    for tok in [k for k, exp in _DIRECT_BIND_TOKENS.items() if exp <= now]:
+        _DIRECT_BIND_TOKENS.pop(tok, None)
+
+
+def _peek_bind_token(token: str) -> bool:
+    _prune_bind_tokens()
+    return str(token or "").strip() in _DIRECT_BIND_TOKENS
+
+
+def _consume_bind_token(token: str) -> bool:
+    _prune_bind_tokens()
+    return _DIRECT_BIND_TOKENS.pop(str(token or "").strip(), None) is not None
 
 
 def build_auth_router(
@@ -129,8 +159,36 @@ def build_auth_router(
         _issue_auth_cookie(request, response)
         return {"ok": True}
 
+    @router.post("/api/auth/passkey/bind-qr")
+    async def passkey_bind_qr(body: DirectPasskeyBindQrRequest, _token: str = Depends(require_http_auth)):
+        pub = str(body.public_url or "").strip().rstrip("/")
+        if not pub.startswith("https://") and not pub.startswith("http://"):
+            raise HTTPException(status_code=400, detail="请输入完整的公网地址（以 https:// 开头）")
+        _prune_bind_tokens()
+        tok = f"dbk_{secrets.token_urlsafe(24)}"
+        _DIRECT_BIND_TOKENS[tok] = time.time() + 120.0
+        bind_url = f"{pub}/?direct_bind={tok}"
+        return {"ok": True, "bind_token": tok, "bind_url": bind_url, "svg": render_qr_svg(bind_url)}
+
     @router.post("/api/auth/passkey/register/options")
-    async def passkey_register_options(request: Request, _token: str = Depends(require_http_auth)):
+    async def passkey_register_options(
+        request: Request,
+        body: Optional[DirectPasskeyRegOptionsRequest] = Body(default=None),
+        _token: str = "",
+    ):
+        bind_tok = str(getattr(body, "bind_token", "") or "").strip()
+        if bind_tok:
+            if not _peek_bind_token(bind_tok):
+                raise HTTPException(status_code=403, detail="绑定二维码已过期，请在本机重新生成")
+        elif not _token:
+            await require_http_auth(
+                request=request,
+                authorization=request.headers.get("authorization"),
+                x_vibeone_token=request.headers.get("x-vibeone-token"),
+                x_agy_token=request.headers.get("x-agy-token"),
+                vibeone_token=request.cookies.get(config.AUTH_COOKIE_NAME),
+                legacy_cookie_token=request.cookies.get(config.LEGACY_AUTH_COOKIE_NAME),
+            )
         challenge, rp_id, _ = _create_passkey_challenge("register", request)
         creds = get_store().list_passkeys()
         return {
@@ -158,8 +216,24 @@ def build_auth_router(
     async def passkey_register_verify(
         body: PasskeyRegisterVerifyRequest,
         request: Request,
-        _token: str = Depends(require_http_auth),
+        response: Response = None,
+        _token: str = "",
     ):
+        bind_tok = str(getattr(body, "bind_token", "") or "").strip()
+        via_bind = False
+        if bind_tok:
+            if not _consume_bind_token(bind_tok):
+                raise HTTPException(status_code=403, detail="绑定二维码已过期，请在本机重新生成")
+            via_bind = True
+        elif not _token:
+            await require_http_auth(
+                request=request,
+                authorization=request.headers.get("authorization"),
+                x_vibeone_token=request.headers.get("x-vibeone-token"),
+                x_agy_token=request.headers.get("x-agy-token"),
+                vibeone_token=request.cookies.get(config.AUTH_COOKIE_NAME),
+                legacy_cookie_token=request.cookies.get(config.LEGACY_AUTH_COOKIE_NAME),
+            )
         challenge, rp_id, origin = _pop_passkey_challenge(body.clientDataJSON, "register")
         try:
             verified = passkey.verify_registration(
@@ -179,6 +253,13 @@ def build_auth_router(
             sign_count=verified["sign_count"],
             label=body.label or "iCloud / Device Passkey",
         )
+        if via_bind and response is not None:
+            _issue_auth_cookie(request, response)
+        bridge = getattr(getattr(request, "app", None), "state", None)
+        relay_bridge = getattr(bridge, "relay_bridge", None)
+        sync_fn = getattr(relay_bridge, "sync_passkeys", None)
+        if inspect.iscoroutinefunction(sync_fn):
+            await sync_fn()
         return {"ok": True, "count": st.count_passkeys()}
 
     @router.get("/api/auth/passkeys")
