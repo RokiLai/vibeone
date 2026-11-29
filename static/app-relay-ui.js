@@ -8,7 +8,6 @@
 
       function renderModeBadge() {
         const badge = byId('relay-mode-badge');
-        const btnDisconnect = byId('btn-relay-disconnect');
         const urlInput = byId('relay-url-input');
         if (!badge || typeof VibeTransport === 'undefined') return;
 
@@ -18,7 +17,6 @@
         badge.className = isRelay
           ? 'px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
           : 'px-2 py-0.5 rounded-full text-[11px] bg-slate-700/60 text-slate-300 border border-border';
-        if (btnDisconnect) btnDisconnect.classList.toggle('hidden', !isRelay);
         if (urlInput && !urlInput.value) {
           urlInput.value = cfg.relayUrl || (typeof location !== 'undefined' ? location.origin : '');
         }
@@ -144,7 +142,6 @@
       }
 
       function bindEvents() {
-        const btnDisconnect = byId('btn-relay-disconnect');
         const btnSettings = byId('btn-sidebar-settings') || byId('btn-settings');
         const btnShowPair = byId('btn-offline-show-pair');
         const pairBox = byId('offline-relay-pair-box');
@@ -160,16 +157,6 @@
           btnSettings.addEventListener('click', () => {
             renderModeBadge();
             refreshHostRelayInfo();
-          });
-        }
-
-        if (btnDisconnect) {
-          btnDisconnect.addEventListener('click', () => {
-            if (typeof VibeRelay !== 'undefined') VibeRelay.disconnect();
-            if (typeof VibeTransport !== 'undefined') VibeTransport.resetConfig();
-            renderModeBadge();
-            if (typeof showToast === 'function') showToast('已切回本地直连模式');
-            if (typeof checkAuthAndBoot === 'function') checkAuthAndBoot();
           });
         }
 

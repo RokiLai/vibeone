@@ -417,8 +417,6 @@ window.__VIBEONE_ZH_TO_EN = {
         '手机扫码打开公网直连页后点击「创建 Passkey 并登录」（2分钟有效）': 'Scan with your phone and tap "Create Passkey & Sign In" (valid for 2 min)',
         '请先输入公网直连地址（如 https://agy.rokilai.online）': 'Please enter your public direct URL first (e.g. https://agy.rokilai.online)',
         '远程中继 (E2EE Relay)': 'Remote Relay (E2EE)',
-        '切回本地直连模式': 'Switch Back to Local Direct',
-        '已切回本地直连模式': 'Switched back to local direct mode',
         '用手机扫描下方二维码即可在': 'Scan the QR code below with your phone to create a Passkey on',
         '生成 Passkey 并自动连接本机。': 'and auto-connect to this computer.',
         '生成手机扫码绑定二维码': 'Generate Phone Bind QR',
