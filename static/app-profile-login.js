@@ -70,13 +70,44 @@
       }
     }
 
+    const PROFILE_LOGIN_MAX_POLL_ERRORS = 5;
+
+    function abortProfileLoginPolling(errorMessage) {
+      stopProfileLoginPolling();
+      profileLoginState.flowId = '';
+      profileLoginState.pollErrorCount = 0;
+      renderProfileLoginModal({
+        backend: profileLoginState.backend,
+        status: 'failed',
+        error: errorMessage,
+      });
+    }
+
     async function pollProfileLoginStatus() {
-      if (!profileLoginState.flowId) return;
+      const flowId = profileLoginState.flowId;
+      if (!flowId) {
+        stopProfileLoginPolling();
+        return;
+      }
       try {
-        const res = await apiFetch(`/api/profile/login/${encodeURIComponent(profileLoginState.flowId)}`, {
+        const res = await apiFetch(`/api/profile/login/${encodeURIComponent(flowId)}`, {
           credentials: 'same-origin',
         });
-        if (!res.ok) return;
+        if (profileLoginState.flowId !== flowId) return;
+        if (res.status === 404 || res.status === 410) {
+          abortProfileLoginPolling('登录会话已失效（服务可能已重启），请点击重试重新发起登录。');
+          return;
+        }
+        if (!res.ok) {
+          if (res.status >= 500) {
+            profileLoginState.pollErrorCount = (profileLoginState.pollErrorCount || 0) + 1;
+            if (profileLoginState.pollErrorCount >= PROFILE_LOGIN_MAX_POLL_ERRORS) {
+              abortProfileLoginPolling('获取登录状态连续失败，请点击重试重新发起登录。');
+            }
+          }
+          return;
+        }
+        profileLoginState.pollErrorCount = 0;
         const flow = await res.json();
         renderProfileLoginModal(flow);
         if (['succeeded', 'failed', 'cancelled'].includes(flow.status)) {
@@ -86,7 +117,13 @@
             showToast(flow.message || `账号 ${flow.profile} 登录成功`);
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        if (profileLoginState.flowId !== flowId) return;
+        profileLoginState.pollErrorCount = (profileLoginState.pollErrorCount || 0) + 1;
+        if (profileLoginState.pollErrorCount >= PROFILE_LOGIN_MAX_POLL_ERRORS) {
+          abortProfileLoginPolling('获取登录状态连续失败，请点击重试重新发起登录。');
+        }
+      }
     }
 
     async function startProfileLoginFlow(profile, { backend = '', createIfMissing = false, logoutFirst = false } = {}) {
@@ -97,6 +134,7 @@
       profileLoginState.createIfMissing = createIfMissing;
       profileLoginState.logoutFirst = logoutFirst;
       profileLoginState.flowId = '';
+      profileLoginState.pollErrorCount = 0;
 
       const createBox = $('profile-login-create-box');
       if (createBox) createBox.classList.add('hidden');
@@ -145,6 +183,7 @@
       if (!modal) return;
       stopProfileLoginPolling();
       profileLoginState.flowId = '';
+      profileLoginState.pollErrorCount = 0;
       profileLoginState.profile = profile;
       profileLoginState.backend = backend;
 

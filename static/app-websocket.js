@@ -5,20 +5,15 @@
     const WS_PONG_TIMEOUT = 4000;
     const WS_WAKE_PONG_TIMEOUT = 2500;
     const WS_CONNECT_TIMEOUT = 8000;
+    const WS_RECONNECT_BASE = 1000;
+    const WS_RECONNECT_MAX = 30000;
+    const WS_STABLE_MS = 15000;
 
     function clearWsTimers() {
-      if (state.heartbeatTimer) {
-        clearInterval(state.heartbeatTimer);
-        state.heartbeatTimer = null;
-      }
-      if (state.pongTimer) {
-        clearTimeout(state.pongTimer);
-        state.pongTimer = null;
-      }
-      if (state.connectTimer) {
-        clearTimeout(state.connectTimer);
-        state.connectTimer = null;
-      }
+      if (state.heartbeatTimer) { clearInterval(state.heartbeatTimer); state.heartbeatTimer = null; }
+      if (state.pongTimer) { clearTimeout(state.pongTimer); state.pongTimer = null; }
+      if (state.connectTimer) { clearTimeout(state.connectTimer); state.connectTimer = null; }
+      if (state.stableTimer) { clearTimeout(state.stableTimer); state.stableTimer = null; }
     }
 
     function isAuthRequired() {
@@ -185,7 +180,11 @@
       ws.onopen = () => {
         if (state.ws !== ws) return;
         clearWsTimers();
-        state.reconnectDelay = 1000;
+        state.wsOpenedAt = Date.now();
+        state.stableTimer = setTimeout(() => {
+          state.stableTimer = null;
+          if (state.ws === ws) state.reconnectDelay = WS_RECONNECT_BASE;
+        }, WS_STABLE_MS);
         state.lastWsMessageAt = Date.now();
         if (typeof VibeTelemetry !== 'undefined') {
           const openMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - wsConnectStarted;
@@ -240,46 +239,48 @@
             snap.session_id === prevSid &&
             (!snap.current_profile || snap.current_profile === prevProfile);
           const hasSwitchPlaceholder = Boolean(document.getElementById('session-switch-placeholder'));
-          let unchanged =
-            sameSession &&
-            !hasSwitchPlaceholder &&
-            nextTotal === state.totalItems &&
-            state.items.length >= nextItems.length;
+          const mergeSnapItem = (oi, ni) => {
+            if (!oi || !ni.detail_deferred || oi.detail_deferred) return ni;
+            if (ni.type === 'tool') return { ...oi, ...ni, args: oi.args, output: oi.output, detail_deferred: false };
+            if (ni.type === 'thought' && String(oi.text || '').startsWith(String(ni.text || ''))) {
+              return { ...oi, ...ni, text: oi.text, detail_deferred: false };
+            }
+            return ni;
+          };
+          const snapItemChanged = (oi, mi) => {
+            if (!oi) return true;
+            if (oi.type !== mi.type || String(oi.status || '') !== String(mi.status || '') || String(oi.title || '') !== String(mi.title || '') || String(oi.name || '') !== String(mi.name || '') || String(oi.kind || '') !== String(mi.kind || '')) return true;
+            if (Boolean(oi.detail_deferred) !== Boolean(mi.detail_deferred)) return true;
+            if (String(oi.text || '') !== String(mi.text || '') || String(oi.output || '') !== String(mi.output || '')) return true;
+            return oi.args !== mi.args && JSON.stringify(oi.args ?? null) !== JSON.stringify(mi.args ?? null);
+          };
+          let unchanged = sameSession && !hasSwitchPlaceholder && nextTotal === state.totalItems && state.items.length >= nextItems.length;
           if (unchanged) {
-            for (let i = Math.max(0, nextItems.length - 6); i < nextItems.length; i++) {
-              const ni = nextItems[i];
+            for (const ni of nextItems) {
               const oi = state.itemsById.get(ni.id);
-              if (!oi || String(oi.status || '') !== String(ni.status || '')) {
-                unchanged = false;
-                break;
-              }
-              if (!ni.detail_deferred) {
-                if (
-                  String(oi.text || '').length !== String(ni.text || '').length ||
-                  String(oi.output || '').length !== String(ni.output || '').length
-                ) {
-                  unchanged = false;
-                  break;
-                }
-              }
+              if (snapItemChanged(oi, mergeSnapItem(oi, ni))) { unchanged = false; break; }
             }
           }
           if (!unchanged) {
-            // If same session and the user has cached/loaded history overlapping the new snapshot, merge tail without wiping DOM
-            const canMergeTail =
-              sameSession &&
-              !hasSwitchPlaceholder &&
-              state.items.length > 0 &&
-              nextItems.length > 0 &&
-              state.itemsById.has(nextItems[0].id);
+            const canMergeTail = sameSession && !hasSwitchPlaceholder && state.items.length > 0 && nextItems.length > 0 && state.itemsById.has(nextItems[0].id);
             if (canMergeTail) {
               state.totalItems = nextTotal;
+              const idxById = new Map();
+              for (let idx = 0; idx < state.items.length; idx++) idxById.set(state.items[idx].id, idx);
               for (const ni of nextItems) {
                 const oi = state.itemsById.get(ni.id);
-                const merged = ni.detail_deferred && oi && !oi.detail_deferred ? oi : ni;
-                state.itemsById.set(merged.id, merged);
-                if (!oi) state.items.push(merged);
-                createOrUpdateItemDom(merged);
+                const merged = mergeSnapItem(oi, ni);
+                if (!oi) {
+                  state.itemsById.set(merged.id, merged);
+                  idxById.set(merged.id, state.items.length);
+                  state.items.push(merged);
+                  createOrUpdateItemDom(merged);
+                } else if (snapItemChanged(oi, merged)) {
+                  state.itemsById.set(merged.id, merged);
+                  const pos = idxById.get(merged.id);
+                  if (pos !== undefined) state.items[pos] = merged;
+                  createOrUpdateItemDom(merged);
+                }
               }
               if (typeof isSessionOpenPinBottomActive === 'function' && isSessionOpenPinBottomActive()) scrollToBottom(true);
             } else {
@@ -404,25 +405,28 @@
         clearWsTimers();
         state.ws = null;
         els.connDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+        const reason = String(ev.reason || '').slice(0, 64);
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        const canRetry = !state.manualClose && ev.code !== 4401 && !hidden;
+        if (state.wsOpenedAt && Date.now() - state.wsOpenedAt >= WS_STABLE_MS) state.reconnectDelay = WS_RECONNECT_BASE;
+        state.wsOpenedAt = 0;
+        const baseDelay = Math.max(WS_RECONNECT_BASE, Number(state.reconnectDelay) || WS_RECONNECT_BASE);
+        const factor = reason === 'relay_closed' || reason === 'relay_open_failed' || reason === 'host_offline' ? 2 : 1.5;
+        const delay = canRetry ? Math.min(WS_RECONNECT_MAX, Math.round(baseDelay * (0.75 + Math.random() * 0.5))) : 0;
         if (typeof VibeTelemetry !== 'undefined') {
           VibeTelemetry.track(
             'ws_close',
-            { code: ev.code, reason: String(ev.reason || '').slice(0, 64), delay: state.reconnectDelay },
+            { code: ev.code, reason, delay, ...(hidden ? { paused: 'hidden' } : {}) },
             { cat: 'ws', level: state.manualClose ? 'info' : 'warn' }
           );
         }
-        if (state.manualClose) {
-          return;
-        }
-        if (ev.code === 4401) {
-          showAuthOverlay();
-          return;
-        }
+        if (state.manualClose) return;
+        if (ev.code === 4401) { showAuthOverlay(); return; }
         clearTimeout(state.reconnectTimer);
-        state.reconnectTimer = setTimeout(() => {
-          state.reconnectDelay = Math.min(8000, Math.round(state.reconnectDelay * 1.5));
-          connectWs();
-        }, state.reconnectDelay);
+        state.reconnectTimer = null;
+        if (hidden) return;
+        state.reconnectDelay = Math.min(WS_RECONNECT_MAX, Math.round(baseDelay * factor));
+        state.reconnectTimer = setTimeout(() => { state.reconnectTimer = null; connectWs(); }, delay);
       };
     }
 
@@ -448,6 +452,10 @@
 
     document.addEventListener('visibilitychange', () => {
       reportClientVisibility();
+      if (document.visibilityState === 'hidden') {
+        if (state.reconnectTimer) { clearTimeout(state.reconnectTimer); state.reconnectTimer = null; }
+        return;
+      }
       if (document.visibilityState === 'visible') {
         if (!state.booted && els.offlineOverlay && !els.offlineOverlay.classList.contains('hidden')) {
           checkAuthAndBoot();

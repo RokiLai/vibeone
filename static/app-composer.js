@@ -39,6 +39,21 @@
       if (typeof updateComposerActionButton === 'function') updateComposerActionButton();
     }
 
+    function formatUploadErrorDetail(detail, fallback = '上传失败') {
+      if (!detail) return fallback;
+      if (typeof detail === 'string') return detail;
+      if (Array.isArray(detail)) {
+        const msgs = detail
+          .map((item) => (typeof item === 'string' ? item : item && (item.msg || item.message || item.detail)))
+          .filter(Boolean);
+        if (msgs.length) return msgs.join('; ');
+      } else if (typeof detail === 'object') {
+        const msg = detail.msg || detail.message || detail.detail;
+        if (typeof msg === 'string' && msg) return msg;
+      }
+      return fallback;
+    }
+
     async function uploadImageFiles(fileList) {
       const files = Array.from(fileList || []).filter((f) => {
         if (!f) return false;
@@ -78,7 +93,7 @@
             if (i >= 0) state.uploadedImages.splice(i, 1);
             try { URL.revokeObjectURL(previewUrl); } catch (_) {}
             renderImagePreviews();
-            showToast(err.detail || '上传失败', true);
+            showToast(formatUploadErrorDetail(err.detail, '上传失败'), true);
             continue;
           }
           const data = await res.json();

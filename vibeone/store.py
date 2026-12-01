@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from . import config
 from .store_auth import StoreAuthMixin
+from .store_items import StoreItemsPaginationMixin
 from .store_search import StoreSearchMixin
 
 logger = config.logger
@@ -16,7 +17,7 @@ logger = config.logger
 # ---------------------------------------------------------------------------
 
 
-class SessionStore(StoreAuthMixin, StoreSearchMixin):
+class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
     """Stores structured chat items in SQLite so mobile reconnects restore instantly."""
 
     def __init__(self, db_path: Path):

@@ -2,6 +2,7 @@
 
 ## Service Restart
 - Frontend edits take effect on browser refresh. Restart the service after backend edits.
+- **Relay static asset sync**: Whenever frontend files (`index.html`, `templates/*`, `static/*`, `sw.js`, `manifest.json`, `vendor/*`) are modified and verified, automatically rebuild `web_dist/` and sync it to `vibeone-relay` by running `/Volumes/disk-500/Projects/vibeone-relay/scripts/sync_web_dist.sh /Volumes/disk-500/Projects/vibeone` (when the sibling relay directory exists).
 - For a LaunchAgent deployment, set `VIBEONE_LAUNCHD_LABEL` to the installed service label. The `.restart_after_turn` marker requests a restart after active turns and push notifications finish.
 - **Avoid half-updated live service**: Because the running server reads `index.html` from disk while keeping static asset whitelists (`_STATIC_MEDIA_TYPES`) and template assembly logic in memory, never leave a live service un-restarted after adding new `/static/*` files or `index.html` template includes—coordinate a restart (e.g. via `.restart_after_turn`) immediately after verification passes.
 

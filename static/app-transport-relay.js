@@ -364,17 +364,6 @@
         }
       }
 
-      async function encodeBodyToBytes(body) {
-        if (body == null) return new Uint8Array(0);
-        if (typeof body === 'string') return VibeCrypto.utf8Encode(body);
-        if (body instanceof Uint8Array) return body;
-        if (body instanceof ArrayBuffer) return new Uint8Array(body);
-        if (typeof Blob !== 'undefined' && body instanceof Blob) {
-          return new Uint8Array(await body.arrayBuffer());
-        }
-        return VibeCrypto.utf8Encode(String(body));
-      }
-
       async function relayFetch(path, init = {}, cfg = null) {
         rpcCounter += 1;
         const id = `r_${rpcCounter}`;
@@ -387,10 +376,16 @@
             Object.entries(init.headers).forEach(([k, v]) => { headers[k] = String(v); });
           }
         }
-        const bodyBytes = await encodeBodyToBytes(init && init.body);
+        const encoded = await VibeTransport.encodeRequestBody(init && init.body);
+        const bodyBytes = encoded.bytes;
+        if (encoded.contentType && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
+          headers['Content-Type'] = encoded.contentType;
+        }
 
+        await ensureConnected(cfg);
+        let timer = null;
         const resPromise = new Promise((resolve, reject) => {
-          const timer = setTimeout(() => {
+          timer = setTimeout(() => {
             pendingRpc.delete(id);
             pendingRpcChunks.delete(id);
             reject(new Error(`Relay RPC timeout: ${method} ${path}`));
@@ -398,36 +393,27 @@
           pendingRpc.set(id, { resolve, reject, timer });
         });
 
-        if (bodyBytes.length <= CHUNK_BYTES) {
-          await sendEncryptedInner({
-            ch: 'rpc_req',
-            id,
-            method,
-            path: String(path || '/'),
-            headers,
-            body_b64: bodyBytes.length ? VibeCrypto.b64StdEncode(bodyBytes) : '',
-          }, cfg);
-        } else {
-          const totalChunks = Math.ceil(bodyBytes.length / CHUNK_BYTES);
-          await sendEncryptedInner({
-            ch: 'rpc_req_start',
-            id,
-            method,
-            path: String(path || '/'),
-            headers,
-            total_bytes: bodyBytes.length,
-            total_chunks: totalChunks,
-          }, cfg);
-          for (let idx = 0; idx < totalChunks; idx += 1) {
-            const slice = bodyBytes.subarray(idx * CHUNK_BYTES, (idx + 1) * CHUNK_BYTES);
+        try {
+          if (bodyBytes.length <= CHUNK_BYTES) {
             await sendEncryptedInner({
-              ch: 'rpc_req_chunk',
-              id,
-              idx,
-              data_b64: VibeCrypto.b64StdEncode(slice),
+              ch: 'rpc_req', id, method, path: String(path || '/'), headers,
+              body_b64: bodyBytes.length ? VibeCrypto.b64StdEncode(bodyBytes) : '',
             }, cfg);
+          } else {
+            const totalChunks = Math.ceil(bodyBytes.length / CHUNK_BYTES);
+            await sendEncryptedInner({
+              ch: 'rpc_req_start', id, method, path: String(path || '/'), headers,
+              total_bytes: bodyBytes.length, total_chunks: totalChunks,
+            }, cfg);
+            for (let idx = 0; idx < totalChunks; idx += 1) {
+              const slice = bodyBytes.subarray(idx * CHUNK_BYTES, (idx + 1) * CHUNK_BYTES);
+              await sendEncryptedInner({ ch: 'rpc_req_chunk', id, idx, data_b64: VibeCrypto.b64StdEncode(slice) }, cfg);
+            }
+            await sendEncryptedInner({ ch: 'rpc_req_end', id, total_chunks: totalChunks }, cfg);
           }
-          await sendEncryptedInner({ ch: 'rpc_req_end', id, total_chunks: totalChunks }, cfg);
+        } catch (err) {
+          clearTimeout(timer); pendingRpc.delete(id); pendingRpcChunks.delete(id); resPromise.catch(() => {});
+          throw err;
         }
         return resPromise;
       }

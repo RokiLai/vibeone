@@ -103,27 +103,37 @@ class StoreSearchMixin:
             if self._fts5_enabled:
                 self._rebuild_fts5_index()
 
-    def _rebuild_fts5_index(self) -> None:
+    def _rebuild_fts5_index(self, batch_size: int = 500) -> None:
         if not self._fts5_enabled:
             return
         self._clear_fts5_table()
-        rows = self._conn.execute(
-            "SELECT seq, payload FROM items"
-        ).fetchall()
-        fts_rows = []
-        for seq, payload_str in rows:
-            try:
-                obj = json.loads(payload_str)
-            except Exception:
-                continue
-            text = self._extract_item_search_text(obj, for_index=True) if isinstance(obj, dict) else ""
-            if text:
-                fts_rows.append((seq, text))
-        if fts_rows:
-            self._conn.executemany(
-                "INSERT INTO items_fts (rowid, content) VALUES (?, ?)",
-                fts_rows,
-            )
+        last_seq = 0
+        total_indexed = 0
+        step = max(1, int(batch_size or 500))
+        while True:
+            rows = self._conn.execute(
+                "SELECT seq, payload FROM items WHERE seq > ? ORDER BY seq ASC LIMIT ?",
+                (last_seq, step),
+            ).fetchall()
+            if not rows:
+                break
+            fts_rows = []
+            for seq, payload_str in rows:
+                last_seq = int(seq)
+                try:
+                    obj = json.loads(payload_str)
+                except Exception:
+                    continue
+                text = self._extract_item_search_text(obj, for_index=True) if isinstance(obj, dict) else ""
+                if text:
+                    fts_rows.append((last_seq, text))
+            if fts_rows:
+                self._conn.executemany(
+                    "INSERT INTO items_fts (rowid, content) VALUES (?, ?)",
+                    fts_rows,
+                )
+                total_indexed += len(fts_rows)
+        if total_indexed > 0:
             self._conn.execute("INSERT INTO items_fts(items_fts) VALUES('optimize')")
 
     def _upsert_fts5_item(self, seq: int, item: Dict[str, Any]) -> None:

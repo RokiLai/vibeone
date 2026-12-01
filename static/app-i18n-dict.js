@@ -487,5 +487,7 @@ window.__VIBEONE_ZH_TO_EN = {
         '已打开公网直连绑定页面，请在新页面点击创建 Passkey': 'Opened direct bind page — tap Create Passkey in the new tab',
         '公网直连 Passkey 绑定成功！': 'Direct Passkey bound!',
         '生成绑定链接失败': 'Failed to generate bind link',
+        '登录会话已失效（服务可能已重启），请点击重试重新发起登录。': 'Sign-in session expired (server may have restarted). Click Retry to start again.',
+        '获取登录状态连续失败，请点击重试重新发起登录。': 'Failed to check sign-in status repeatedly. Click Retry to start again.',
       };
 

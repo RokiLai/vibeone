@@ -298,6 +298,70 @@ print(JSON.stringify({{ initialCount, totalBatches: renderedBatches.length, tota
         self.assertEqual(out["totalRendered"], 40)
         self.assertEqual(out["itemsByIdSize"], 40)
 
+    def test_user_message_renders_markdown_and_keeps_quote_split(self):
+        jsc = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
+        if not os.path.exists(jsc):
+            self.skipTest("JavaScriptCore jsc not available")
+        render_js = (ROOT / "static" / "app-chat-render.js").read_text(encoding="utf-8")
+        app_css = (ROOT / "static" / "app.css").read_text(encoding="utf-8")
+        self.assertIn(".md-body-user", app_css)
+
+        harness = f"""
+const mdCalls = [];
+const state = {{ items: [], itemsById: new Map(), isBusy: false }};
+const els = {{
+  chatList: {{ appendChild() {{}} }},
+  emptyState: {{ classList: {{ add() {{}} }} }},
+}};
+const CSS = {{ escape(s) {{ return String(s); }} }};
+function escapeHtml(s) {{ return String(s); }}
+function formatClockTime() {{ return '04:00'; }}
+const MSG_ACTION_BTN_CLS = 'btn';
+function parseUserMessageQuote(text) {{
+  if (text.startsWith('> ')) {{
+    const idx = text.indexOf('\\n\\n');
+    if (idx >= 0) return {{ quote: text.slice(2, idx), body: text.slice(idx + 2) }};
+  }}
+  return {{ quote: '', body: text }};
+}}
+function stripMarkdownForQuote(s) {{ return s; }}
+function renderMarkdownInto(el, text, opts) {{
+  mdCalls.push({{ targetClass: el.className, text, deferHighlight: Boolean(opts && opts.deferHighlight) }});
+}}
+const document = {{
+  querySelector() {{ return null; }},
+  createElement() {{
+    const node = {{
+      dataset: {{}},
+      className: '',
+      _html: '',
+      set innerHTML(v) {{ this._html = v; }},
+      get innerHTML() {{ return this._html; }},
+      querySelector(sel) {{
+        if (sel === '.md-body-user' && this._html.indexOf('md-body-user') >= 0) {{
+          return {{ className: 'md-body md-body-user' }};
+        }}
+        return null;
+      }},
+    }};
+    return node;
+  }},
+}};
+{render_js}
+createOrUpdateItemDom({{ id: 'u1', type: 'user', text: '## 标题\\n\\n**加粗** `code`' }}, {{ bulk: true, fresh: true }});
+createOrUpdateItemDom({{ id: 'u2', type: 'user', text: '> 引用的内容\\n\\n- 条目一\\n- 条目二' }}, {{ bulk: true, fresh: true }});
+createOrUpdateItemDom({{ id: 'u3', type: 'user', text: '', images: [{{ url: '/uploads/a.png' }}] }}, {{ bulk: true, fresh: true }});
+print(JSON.stringify(mdCalls));
+"""
+        res = subprocess.run([jsc, "-e", harness], capture_output=True, text=True, check=True)
+        calls = json.loads(res.stdout.strip())
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["targetClass"], "md-body md-body-user")
+        self.assertEqual(calls[0]["text"], "## 标题\n\n**加粗** `code`")
+        self.assertTrue(calls[0]["deferHighlight"])
+        self.assertEqual(calls[1]["text"], "- 条目一\n- 条目二")
+        self.assertTrue(calls[1]["deferHighlight"])
+
 
 if __name__ == "__main__":
     unittest.main()

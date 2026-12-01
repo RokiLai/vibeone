@@ -42,6 +42,7 @@
       let flushTimer = null;
       let flushInFlight = false;
       let authBackoffUntil = 0;
+      let sendBackoffUntil = 0;
 
       let activeTrace = { id: '', label: '', ts: 0 };
       let lastClickSig = '';
@@ -161,11 +162,17 @@
       }
 
       function canSendToServer() {
-        if (nowMs() < authBackoffUntil) return false;
+        const now = nowMs();
+        if (now < authBackoffUntil || now < sendBackoffUntil) return false;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
         const st = typeof state === 'object' && state ? state : null;
         if (st && st.manualClose) return false;
         if (typeof els === 'object' && els && els.authOverlay && els.authOverlay.classList) {
           if (!els.authOverlay.classList.contains('hidden')) return false;
+        }
+        const isRelay = typeof window !== 'undefined' && window.vibeTransport && window.vibeTransport.getMode() === 'relay';
+        if (isRelay && window.vibeRelay && typeof window.vibeRelay.isHostOnline === 'function' && !window.vibeRelay.isHostOnline()) {
+          return false;
         }
         return true;
       }
@@ -193,20 +200,29 @@
           : origFetch;
         if (!sendFn) return;
         flushInFlight = true;
-        sendFn('/api/telemetry', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-VibeOne-Client': cid },
-          credentials: 'same-origin',
-          keepalive: Boolean(useBeacon),
-          body: payload,
-        })
+        let reqPromise;
+        try {
+          reqPromise = Promise.resolve(sendFn('/api/telemetry', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-VibeOne-Client': cid },
+            credentials: 'same-origin',
+            keepalive: Boolean(useBeacon),
+            body: payload,
+          }));
+        } catch (err) {
+          reqPromise = Promise.reject(err);
+        }
+        reqPromise
           .then((res) => {
             if (res && (res.status === 401 || res.status === 403)) authBackoffUntil = nowMs() + 30000;
+            else if (res && !res.ok && res.status >= 500) sendBackoffUntil = nowMs() + 15000;
           })
-          .catch(() => {})
+          .catch(() => {
+            sendBackoffUntil = nowMs() + 30000;
+          })
           .finally(() => {
             flushInFlight = false;
-            if (queue.length >= FLUSH_BATCH_SIZE) flush(false);
+            if (queue.length >= FLUSH_BATCH_SIZE && canSendToServer()) flush(false);
           });
       }
 

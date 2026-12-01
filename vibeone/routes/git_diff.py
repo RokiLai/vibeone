@@ -1,6 +1,7 @@
 """Git diff summary and lazy per-file diff routes."""
 
 import asyncio
+import codecs
 import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -28,6 +29,66 @@ async def _run_git(args: List[str], cwd: str) -> Tuple[int, str, str]:
         out.decode("utf-8", errors="replace"),
         err.decode("utf-8", errors="replace"),
     )
+
+
+async def _run_git_bounded(
+    args: List[str], cwd: str, max_chars: int = _MAX_SINGLE_FILE_DIFF_CHARS
+) -> Tuple[int, str, bool, int, str]:
+    """Stream git stdout in chunks, retaining at most max_chars while counting total_chars."""
+    proc = await asyncio.create_subprocess_exec(
+        "git",
+        *args,
+        cwd=cwd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    kept: List[str] = []
+    kept_len = 0
+    total_chars = 0
+    truncated = False
+
+    async def _drain_stderr() -> str:
+        if proc.stderr is None:
+            return ""
+        chunks, nbytes = [], 0
+        while True:
+            chunk = await proc.stderr.read(65536)
+            if not chunk:
+                break
+            if nbytes < 65536:
+                chunks.append(chunk[: 65536 - nbytes])
+                nbytes += len(chunks[-1])
+        return b"".join(chunks).decode("utf-8", errors="replace")
+
+    stderr_task = asyncio.create_task(_drain_stderr())
+    try:
+        assert proc.stdout is not None
+        while True:
+            chunk = await proc.stdout.read(65536)
+            text = decoder.decode(chunk, final=not chunk)
+            if text:
+                total_chars += len(text)
+                if kept_len < max_chars:
+                    piece = text[: max_chars - kept_len]
+                    kept.append(piece)
+                    kept_len += len(piece)
+                if total_chars > max_chars:
+                    truncated = True
+            if not chunk:
+                break
+        err_text = await stderr_task
+        await proc.wait()
+        return proc.returncode or 0, "".join(kept), truncated, total_chars, err_text
+    except BaseException:
+        stderr_task.cancel()
+        if proc.returncode is None:
+            try:
+                proc.kill()
+                await proc.wait()
+            except BaseException:
+                pass
+        raise
 
 
 def _build_single_untracked_diff_from_path(
@@ -387,9 +448,16 @@ def build_git_diff_router(
         rel_from = _validate_repo_rel_path(repo_root, rename_from) if (rename_from or "").strip() else ""
 
         diff_txt = ""
+        total_chars = 0
+        truncated = False
         if scope == "untracked":
             res = _build_single_untracked_diff_from_path(Path(repo_root).resolve(), rel_path)
             diff_txt = res[0] if res is not None else ""
+            total_chars = len(diff_txt)
+            if total_chars > _MAX_SINGLE_FILE_DIFF_CHARS:
+                cut = diff_txt.rfind("\n", 0, _MAX_SINGLE_FILE_DIFF_CHARS)
+                diff_txt = diff_txt[: cut if cut > 0 else _MAX_SINGLE_FILE_DIFF_CHARS]
+                truncated = True
         else:
             args = ["diff"]
             if scope == "staged":
@@ -398,16 +466,13 @@ def build_git_diff_router(
                 args.extend(["-M", "--", rel_from, rel_path])
             else:
                 args.extend(["--", rel_path])
-            _, diff_txt, _ = await _run_git(args, repo_root)
-
-        total_chars = len(diff_txt)
-        truncated = False
-        if total_chars > _MAX_SINGLE_FILE_DIFF_CHARS:
-            cut = diff_txt.rfind("\n", 0, _MAX_SINGLE_FILE_DIFF_CHARS)
-            if cut <= 0:
-                cut = _MAX_SINGLE_FILE_DIFF_CHARS
-            diff_txt = diff_txt[:cut]
-            truncated = True
+            _, diff_txt, truncated, total_chars, _ = await _run_git_bounded(
+                args, repo_root, max_chars=_MAX_SINGLE_FILE_DIFF_CHARS
+            )
+            if truncated:
+                cut = diff_txt.rfind("\n", 0, _MAX_SINGLE_FILE_DIFF_CHARS)
+                if cut > 0:
+                    diff_txt = diff_txt[:cut]
 
         return {
             "path": rel_path,

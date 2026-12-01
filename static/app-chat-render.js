@@ -289,10 +289,10 @@
           : '';
         const clockStr = formatClockTime(item.ts);
         node.innerHTML = `
-          <div class="max-w-[86%] rounded-2xl rounded-br-md bg-blue-600 text-white px-3.5 py-2.5 shadow-sm selectable-text space-y-2">
+          <div class="max-w-[86%] min-w-0 rounded-2xl rounded-br-md bg-blue-600 text-white px-3.5 py-2.5 shadow-sm selectable-text space-y-2">
             ${imgs ? `<div class="flex flex-wrap gap-1.5">${imgs}</div>` : ''}
             ${quoteHtml}
-            ${bodyDisplay ? `<div class="text-[15px] leading-relaxed whitespace-pre-wrap break-words">${escapeHtml(bodyDisplay)}</div>` : ''}
+            ${bodyDisplay ? '<div class="md-body md-body-user"></div>' : ''}
           </div>
           <div class="flex items-center gap-1 pr-0.5 select-none">
             ${clockStr ? `<span class="text-[10px] text-slate-500 mr-1">${escapeHtml(clockStr)}</span>` : ''}
@@ -300,6 +300,12 @@
             <button type="button" class="btn-msg-edit ${MSG_ACTION_BTN_CLS}" title="回填到输入框编辑">编辑</button>
             <button type="button" class="btn-msg-retry ${MSG_ACTION_BTN_CLS}" title="重新发送">重试</button>
           </div>`;
+        if (bodyDisplay) {
+          const userBody = node.querySelector('.md-body-user');
+          if (userBody) {
+            renderMarkdownInto(userBody, bodyDisplay, { deferHighlight: true });
+          }
+        }
       } else if (item.type === 'assistant') {
         if (!node) {
           node = document.createElement('div');

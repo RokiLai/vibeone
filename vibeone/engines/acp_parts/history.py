@@ -199,44 +199,73 @@ class ACPHistoryMixin:
                 "session_id": loaded_sid,
             }
 
-    def _schedule_dirty_flush(self) -> None:
+    def _cancel_dirty_flush_handle(self) -> None:
         handle = getattr(self, "_dirty_flush_handle", None)
         if handle is not None and not handle.cancelled():
+            handle.cancel()
+        self._dirty_flush_handle = None
+
+    def _schedule_dirty_flush(self, delay: Optional[float] = None) -> None:
+        handle = getattr(self, "_dirty_flush_handle", None)
+        if delay is None and handle is not None and not handle.cancelled():
             return
+        if delay is not None:
+            self._cancel_dirty_flush_handle()
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            self._flush_pending_items()
+            if delay is None:
+                self._flush_pending_items()
             return
-        interval = float(getattr(self, "_dirty_flush_interval", 0.5))
-        self._dirty_flush_handle = loop.call_later(interval, self._flush_pending_items)
+        interval = float(delay if delay is not None else getattr(self, "_dirty_flush_interval", 0.5))
 
-    def _flush_pending_items(self, sid: Optional[str] = None) -> None:
+        def _on_flush_timer() -> None:
+            self._dirty_flush_handle = None
+            self._flush_pending_items(_from_timer=True)
+
+        self._dirty_flush_handle = loop.call_later(interval, _on_flush_timer)
+
+    def _flush_pending_items(
+        self, sid: Optional[str] = None, *, _from_timer: bool = False
+    ) -> bool:
         dirty = getattr(self, "_dirty_items", None)
         if not dirty:
             if sid is None:
-                handle = getattr(self, "_dirty_flush_handle", None)
-                if handle is not None and not handle.cancelled():
-                    handle.cancel()
-                self._dirty_flush_handle = None
-            return
+                self._cancel_dirty_flush_handle()
+            self._dirty_flush_failures = 0
+            return True
         if sid is None:
-            entries = [(k[0], v) for k, v in dirty.items()]
-            dirty.clear()
-            handle = getattr(self, "_dirty_flush_handle", None)
-            if handle is not None and not handle.cancelled():
-                handle.cancel()
-            self._dirty_flush_handle = None
+            keys = list(dirty.keys())
         else:
             keys = [k for k in dirty if k[0] == sid]
-            entries = [(k[0], dirty.pop(k)) for k in keys]
-            if not dirty:
-                handle = getattr(self, "_dirty_flush_handle", None)
-                if handle is not None and not handle.cancelled():
-                    handle.cancel()
-                self._dirty_flush_handle = None
-        if entries:
+        if not keys:
+            return True
+        snapshot = [(k, dirty[k]) for k in keys]
+        entries = [(k[0], item) for k, item in snapshot]
+        try:
             self.store.upsert_items(entries)
+        except Exception as exc:
+            failures = int(getattr(self, "_dirty_flush_failures", 0)) + 1
+            self._dirty_flush_failures = failures
+            base = max(0.05, float(getattr(self, "_dirty_flush_interval", 0.5)))
+            retry_delay = min(base * (2 ** min(failures - 1, 5)), 15.0)
+            logger.warning(
+                "Failed to flush %d dirty item(s) (attempt=%d, retry_in=%.2fs): %s",
+                len(entries),
+                failures,
+                retry_delay,
+                exc,
+            )
+            self._schedule_dirty_flush(delay=retry_delay)
+            return False
+
+        for k, item in snapshot:
+            if dirty.get(k) is item:
+                dirty.pop(k, None)
+        self._dirty_flush_failures = 0
+        if not dirty:
+            self._cancel_dirty_flush_handle()
+        return True
 
     def _add_or_update_item(
         self,
@@ -256,22 +285,14 @@ class ACPHistoryMixin:
                 rt.items_by_id[item_id] = item
             stored_item = rt.items_by_id[item_id]
             dirty = getattr(self, "_dirty_items", None)
-            if deferred and dirty is not None:
+            if dirty is not None:
                 dirty[(target_sid, item_id)] = stored_item
-                self._schedule_dirty_flush()
-            else:
-                if dirty:
-                    keys = [k for k in dirty if k[0] == target_sid]
-                    entries = [(k[0], dirty.pop(k)) for k in keys if k[1] != item_id]
-                    entries.append((target_sid, stored_item))
-                    if not dirty:
-                        handle = getattr(self, "_dirty_flush_handle", None)
-                        if handle is not None and not handle.cancelled():
-                            handle.cancel()
-                        self._dirty_flush_handle = None
-                    self.store.upsert_items(entries)
+                if deferred:
+                    self._schedule_dirty_flush()
                 else:
-                    self.store.upsert_item(target_sid, stored_item)
+                    self._flush_pending_items(target_sid)
+            else:
+                self.store.upsert_item(target_sid, stored_item)
         else:
             if item_id in self._fallback_items_by_id:
                 self._fallback_items_by_id[item_id].update(item)

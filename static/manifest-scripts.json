@@ -12,6 +12,7 @@
     "app-sidebar-actions.js",
     "app-sidebar.js",
     "app-chat-math.js",
+    "app-chat-alerts.js",
     "app-chat-markdown.js",
     "app-chat-helpers.js",
     "app-chat-render.js",

@@ -84,6 +84,14 @@ class ACPSnapshotsMixin:
                     return it
         return self.store.get_item(iid)
 
+    def _older_db_count_for_runtime(self, sid: str, rt_items: List[Dict[str, Any]]) -> int:
+        if not sid or not rt_items or not hasattr(self.store, "count_items_before"):
+            return 0
+        first_id = str(rt_items[0].get("id") or "")
+        if not first_id:
+            return 0
+        return int(self.store.count_items_before(sid, first_id))
+
     def get_items_page(
         self,
         session_id: Optional[str] = None,
@@ -100,12 +108,89 @@ class ACPSnapshotsMixin:
                 "items_offset": 0,
                 "has_more_items": False,
             }
+        page_size = max(1, min(300, int(limit or 200)))
         rt = self._runtimes.get(sid)
-        if rt and rt.items:
-            all_items = rt.items
-        else:
-            all_items = self.store.load_items(session_id=sid)
+        has_cursor_store = hasattr(self.store, "load_items_page")
 
+        if rt and rt.items:
+            rt_items = rt.items
+            older_in_db = self._older_db_count_for_runtime(sid, rt_items)
+            total = older_in_db + len(rt_items)
+            first_rt_id = str(rt_items[0].get("id") or "")
+
+            if before_id:
+                mem_idx = None
+                for idx, it in enumerate(rt_items):
+                    if it.get("id") == before_id:
+                        mem_idx = idx
+                        break
+                if mem_idx is not None:
+                    mem_start = max(0, mem_idx - page_size)
+                    mem_slice = rt_items[mem_start:mem_idx]
+                    need = page_size - len(mem_slice)
+                    if need > 0 and older_in_db > 0 and has_cursor_store:
+                        db_slice, _, db_offset = self.store.load_items_page(
+                            sid, before_id=first_rt_id, limit=need
+                        )
+                        raw_items = db_slice + mem_slice
+                        start_idx = db_offset
+                    else:
+                        raw_items = mem_slice
+                        start_idx = older_in_db + mem_start
+                elif has_cursor_store:
+                    db_slice, _, db_offset = self.store.load_items_page(
+                        sid, before_id=before_id, before_offset=before_offset, limit=page_size
+                    )
+                    raw_items = db_slice
+                    start_idx = db_offset
+                else:
+                    raw_items = []
+                    start_idx = 0
+            elif before_offset is not None:
+                end_idx = max(0, min(total, int(before_offset)))
+                start_idx = max(0, end_idx - page_size)
+                raw_items = []
+                if start_idx < older_in_db and has_cursor_store:
+                    db_end = min(end_idx, older_in_db)
+                    db_slice, _, _ = self.store.load_items_page(
+                        sid, before_offset=db_end, limit=db_end - start_idx
+                    )
+                    raw_items.extend(db_slice)
+                if end_idx > older_in_db:
+                    m_start = max(0, start_idx - older_in_db)
+                    m_end = max(0, end_idx - older_in_db)
+                    raw_items.extend(rt_items[m_start:m_end])
+            else:
+                start_idx = max(0, total - page_size)
+                if start_idx < older_in_db and has_cursor_store:
+                    db_slice, _, _ = self.store.load_items_page(
+                        sid, before_id=first_rt_id, limit=older_in_db - start_idx
+                    )
+                    raw_items = db_slice + list(rt_items)
+                else:
+                    raw_items = rt_items[start_idx - older_in_db :]
+
+            return {
+                "session_id": sid,
+                "items": [self._slim_item(it, keep_full=False) for it in raw_items],
+                "total_items": total,
+                "items_offset": start_idx,
+                "has_more_items": start_idx > 0,
+            }
+
+        if has_cursor_store:
+            raw_items, total, start_idx = self.store.load_items_page(
+                sid, before_id=before_id, before_offset=before_offset, limit=page_size
+            )
+            return {
+                "session_id": sid,
+                "items": [self._slim_item(it, keep_full=False) for it in raw_items],
+                "total_items": total,
+                "items_offset": start_idx,
+                "has_more_items": start_idx > 0,
+            }
+
+        all_items = self.store.load_items(session_id=sid)
         total = len(all_items)
         end_idx = total
         if before_id:
@@ -115,8 +200,6 @@ class ACPSnapshotsMixin:
                     break
         elif before_offset is not None:
             end_idx = max(0, min(total, int(before_offset)))
-
-        page_size = max(1, min(300, int(limit or 200)))
         start_idx = max(0, end_idx - page_size)
         return {
             "session_id": sid,
@@ -132,8 +215,26 @@ class ACPSnapshotsMixin:
         target_sid = str(sid or "").strip() or self.session_id
         bg_busy, bg_perm = self._background_counts(exclude_sid=target_sid)
         rt = self._runtimes.get(target_sid) if target_sid else self._active_runtime()
+        has_cursor_store = hasattr(self.store, "load_items_page")
         if rt:
-            all_items = rt.items
+            rt_items = rt.items
+            older_in_db = self._older_db_count_for_runtime(target_sid, rt_items) if target_sid else 0
+            total_items = older_in_db + len(rt_items)
+            if item_limit > 0 and total_items > item_limit:
+                items_offset = total_items - item_limit
+                if items_offset < older_in_db and target_sid and has_cursor_store:
+                    first_rt_id = str(rt_items[0].get("id") or "")
+                    db_slice, _, _ = self.store.load_items_page(
+                        target_sid, before_id=first_rt_id, limit=older_in_db - items_offset
+                    )
+                    raw_page = db_slice + list(rt_items)
+                else:
+                    raw_page = rt_items[items_offset - older_in_db :]
+                has_more_items = items_offset > 0
+            else:
+                items_offset = 0
+                raw_page = rt_items
+                has_more_items = False
             is_busy = rt.is_busy
             title = rt.title
             workdir = rt.workdir
@@ -143,7 +244,22 @@ class ACPSnapshotsMixin:
             pending_perms = list(rt.pending_permissions.values())
             queued_prompts = list(rt.queued_prompts)
         else:
-            all_items = self.store.load_items(session_id=target_sid) if target_sid else self._fallback_items
+            if target_sid and has_cursor_store and item_limit > 0:
+                raw_page, total_items, items_offset = self.store.load_items_page(
+                    target_sid, limit=item_limit
+                )
+                has_more_items = items_offset > 0
+            else:
+                all_items = self.store.load_items(session_id=target_sid) if target_sid else self._fallback_items
+                total_items = len(all_items)
+                if item_limit > 0 and total_items > item_limit:
+                    items_offset = total_items - item_limit
+                    raw_page = all_items[items_offset:]
+                    has_more_items = True
+                else:
+                    items_offset = 0
+                    raw_page = all_items
+                    has_more_items = False
             is_busy = False
             sess_row = self.store.get_session(target_sid) if target_sid else None
             title = (sess_row.get("title") if sess_row else None) or self._fallback_title
@@ -153,16 +269,6 @@ class ACPSnapshotsMixin:
             usage = self._get_saved_usage(target_sid) if target_sid else self._fallback_usage
             pending_perms = list(self._fallback_permissions.values()) if not target_sid else []
             queued_prompts = self._get_saved_queue(target_sid) if target_sid else []
-
-        total_items = len(all_items)
-        if item_limit > 0 and total_items > item_limit:
-            items_offset = total_items - item_limit
-            raw_page = all_items[items_offset:]
-            has_more_items = True
-        else:
-            items_offset = 0
-            raw_page = all_items
-            has_more_items = False
 
         # Keep items in the currently running turn full; slim historical collapsed tool/thought items
         live_cutoff = len(raw_page)

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,10 +23,42 @@ def _resolve_relay_web_dist() -> Path:
     return ROOT.parent / "vibeone-relay" / "web_dist"
 
 
+def _verify_dist(dist_dir: Path) -> None:
+    required = [
+        dist_dir / "index.html",
+        dist_dir / "sw.js",
+        dist_dir / "static" / "app.bundle.js",
+        dist_dir / "static" / "app.css",
+    ]
+    for path in required:
+        if not path.is_file() or path.stat().st_size <= 0:
+            raise RuntimeError(f"Incomplete web_dist artifact: missing or empty {path}")
+    html = (dist_dir / "index.html").read_text(encoding="utf-8")
+    if "app.bundle.js" not in html or "app.css" not in html:
+        raise RuntimeError(f"Invalid index.html in {dist_dir}: missing bundle/css references")
+
+
 def _sync_dir(src: Path, dst: Path) -> None:
-    if dst.exists():
-        shutil.rmtree(dst)
-    shutil.copytree(src, dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    stamp = f"{os.getpid()}-{int(time.time() * 1000)}"
+    staging = dst.parent / f".{dst.name}.staging-{stamp}"
+    backup = dst.parent / f".{dst.name}.backup-{stamp}"
+    try:
+        shutil.copytree(src, staging)
+        _verify_dist(staging)
+        if dst.exists():
+            os.rename(dst, backup)
+        try:
+            os.rename(staging, dst)
+        except Exception:
+            if backup.exists() and not dst.exists():
+                os.rename(backup, dst)
+            raise
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        if backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
 
 
 def main() -> int:

@@ -151,6 +151,124 @@ print(JSON.stringify({{
         )
         self.assertEqual(out["relayAsset"], "relay-asset:///uploads/c.png")
 
+    def test_formdata_encoding_roundtrip_with_asgi_upload_route(self):
+        jsc = _find_jsc()
+        if not jsc:
+            self.skipTest("JavaScriptCore (jsc) not available")
+
+        import asyncio
+        import base64
+        import tempfile
+        from fastapi import FastAPI
+        from vibeone import config
+        from vibeone.relay_asgi import invoke_asgi_http
+        from vibeone.routes.uploads import build_uploads_router
+
+        transport_js = (ROOT / "static" / "app-transport.js").read_text(encoding="utf-8")
+        # 1x1 valid PNG bytes
+        png_bytes = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII="
+        )
+        png_b64 = base64.b64encode(png_bytes).decode("ascii")
+
+        harness = f"""
+const window = {{}};
+const pngNums = {list(png_bytes)};
+class FakeBlob {{
+  constructor(bytes, type, name) {{
+    this._bytes = new Uint8Array(bytes);
+    this.type = type || '';
+    if (name) this.name = name;
+  }}
+  async arrayBuffer() {{
+    return this._bytes.buffer.slice(this._bytes.byteOffset, this._bytes.byteOffset + this._bytes.byteLength);
+  }}
+}}
+class FormData {{
+  constructor() {{ this._items = []; }}
+  append(name, value, filename) {{
+    if (filename && value && typeof value === 'object') value.name = filename;
+    this._items.push([String(name), value]);
+  }}
+  entries() {{ return this._items[Symbol.iterator](); }}
+}}
+{transport_js}
+
+(async () => {{
+  const fd = new FormData();
+  fd.append('file', new FakeBlob(pngNums, 'image/png'), '测试截图.png');
+  const encoded = await VibeTransport.encodeRequestBody(fd);
+  const outBytes = Array.from(encoded.bytes);
+  print(JSON.stringify({{ contentType: encoded.contentType, bytes: outBytes }}));
+}})().catch((e) => {{
+  print('ERR:' + (e && e.stack ? e.stack : String(e)));
+}});
+"""
+        res = subprocess.run([jsc, "-e", harness], capture_output=True, text=True, check=True)
+        out_line = res.stdout.strip()
+        self.assertFalse(out_line.startswith("ERR:"), out_line)
+        encoded = json.loads(out_line)
+        self.assertTrue(encoded["contentType"].startswith("multipart/form-data; boundary="))
+        body_bytes = bytes(encoded["bytes"])
+
+        # Send the exact frontend-encoded multipart payload through invoke_asgi_http -> /api/upload
+        app = FastAPI()
+        uploads_router, _ = build_uploads_router(
+            require_http_auth=lambda: "ok",
+            get_store=lambda: None,
+        )
+        app.include_router(uploads_router)
+
+        orig_uploads_dir = config.UPLOADS_DIR
+        try:
+            with tempfile.TemporaryDirectory(prefix="vibeone-upload-relay-") as tmp:
+                config.UPLOADS_DIR = Path(tmp)
+                status, _headers, resp_body = asyncio.run(
+                    invoke_asgi_http(
+                        app,
+                        method="POST",
+                        path="/api/upload",
+                        headers={"Content-Type": encoded["contentType"]},
+                        body=body_bytes,
+                        auth_token="tok",
+                    )
+                )
+                self.assertEqual(status, 200, resp_body.decode("utf-8", errors="replace"))
+                payload = json.loads(resp_body.decode("utf-8"))
+                self.assertTrue(payload["url"].startswith("/uploads/"))
+                self.assertEqual(payload["mime_type"], "image/png")
+                self.assertEqual(payload["size"], len(png_bytes))
+                saved = Path(payload["abs_path"]).read_bytes()
+                self.assertEqual(saved, png_bytes)
+                self.assertEqual(base64.b64encode(saved).decode("ascii"), png_b64)
+        finally:
+            config.UPLOADS_DIR = orig_uploads_dir
+
+    def test_format_upload_error_detail_avoids_object_object(self):
+        jsc = _find_jsc()
+        if not jsc:
+            self.skipTest("JavaScriptCore (jsc) not available")
+
+        composer_js = (ROOT / "static" / "app-composer.js").read_text(encoding="utf-8")
+        m = re.search(r"function formatUploadErrorDetail\([\s\S]*?\n    \}", composer_js)
+        self.assertIsNotNone(m, "formatUploadErrorDetail not found in app-composer.js")
+        fn_src = m.group(0)
+        harness = f"""
+{fn_src}
+print(JSON.stringify({{
+  str: formatUploadErrorDetail('Image too large'),
+  arr: formatUploadErrorDetail([{{ type: 'missing', loc: ['body', 'file'], msg: 'Field required' }}]),
+  obj: formatUploadErrorDetail({{ message: 'Bad request' }}),
+  empty: formatUploadErrorDetail(null, '上传失败'),
+}}));
+"""
+        res = subprocess.run([jsc, "-e", harness], capture_output=True, text=True, check=True)
+        out = json.loads(res.stdout.strip())
+        self.assertEqual(out["str"], "Image too large")
+        self.assertEqual(out["arr"], "Field required")
+        self.assertEqual(out["obj"], "Bad request")
+        self.assertEqual(out["empty"], "上传失败")
+
 
 if __name__ == "__main__":
     unittest.main()

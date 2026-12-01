@@ -113,6 +113,15 @@
       margin: 0.6em 0;
       color: #94a3b8;
     }
+    .md-body blockquote.md-alert { border-left: 3px solid var(--alert-accent, #3b82f6); background: var(--alert-bg, rgba(59, 130, 246, 0.09)); border-radius: 0 8px 8px 0; padding: 0.55em 0.85em; color: #cbd5e1; }
+    .md-body blockquote.md-alert > :last-child { margin-bottom: 0; }
+    .md-alert-title { display: flex; align-items: center; gap: 0.4em; font-weight: 600; font-size: 0.9em; color: var(--alert-accent, #60a5fa); margin: 0 0 0.3em; }
+    .md-alert-title svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .md-alert-note { --alert-accent: #60a5fa; --alert-bg: rgba(59, 130, 246, 0.09); }
+    .md-alert-tip { --alert-accent: #34d399; --alert-bg: rgba(16, 185, 129, 0.09); }
+    .md-alert-important { --alert-accent: #a78bfa; --alert-bg: rgba(139, 92, 246, 0.1); }
+    .md-alert-warning { --alert-accent: #fbbf24; --alert-bg: rgba(245, 158, 11, 0.1); }
+    .md-alert-caution { --alert-accent: #f87171; --alert-bg: rgba(239, 68, 68, 0.1); }
     .md-body a {
       color: #60a5fa;
       text-decoration: underline;
@@ -412,6 +421,26 @@
       color: #bae6fd;
       text-decoration-style: solid;
     }
+
+    /* User Bubble Markdown Overrides */
+    .md-body-user { line-height: 1.6; color: #ffffff; min-width: 0; }
+    .md-body-user h1, .md-body-user h2, .md-body-user h3, .md-body-user h4 {
+      color: #ffffff;
+      margin: 0.65em 0 0.3em;
+    }
+    .md-body-user h1 { font-size: 1.15em; }
+    .md-body-user h2 { font-size: 1.08em; }
+    .md-body-user h3 { font-size: 1.02em; }
+    .md-body-user h1:first-child, .md-body-user h2:first-child,
+    .md-body-user h3:first-child, .md-body-user h4:first-child { margin-top: 0; }
+    .md-body-user blockquote { border-left-color: rgba(255, 255, 255, 0.55); color: rgba(239, 246, 255, 0.92); }
+    .md-body-user a, .md-body-user a.file-preview-link { color: #e0f2fe; }
+    .md-body-user a:hover, .md-body-user a.file-preview-link:hover { color: #ffffff; }
+    .md-body-user :not(pre) > code { background: rgba(255, 255, 255, 0.16); color: #ffffff; }
+    .md-body-user th, .md-body-user td { border-color: rgba(255, 255, 255, 0.28); }
+    .md-body-user th { background: rgba(15, 23, 42, 0.26); }
+    .md-body-user hr { border-color: rgba(255, 255, 255, 0.28); margin: 0.65em 0; }
+    .md-body-user .code-wrap { border-color: rgba(255, 255, 255, 0.22); }
 
     /* File Preview Code Viewer */
     .fp-code-wrap {

@@ -254,6 +254,103 @@
         return resolveHttpUrl(path);
       }
 
+      const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+      function utf8Encode(str) {
+        if (textEncoder) return textEncoder.encode(String(str ?? ''));
+        const s = unescape(encodeURIComponent(String(str ?? '')));
+        const out = new Uint8Array(s.length);
+        for (let i = 0; i < s.length; i += 1) out[i] = s.charCodeAt(i);
+        return out;
+      }
+
+      function escapeMultipartParam(value) {
+        return String(value ?? '')
+          .replace(/\r/g, '%0D')
+          .replace(/\n/g, '%0A')
+          .replace(/"/g, '%22');
+      }
+
+      function concatUint8Arrays(chunks) {
+        let total = 0;
+        for (let i = 0; i < chunks.length; i += 1) total += chunks[i].length;
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (let i = 0; i < chunks.length; i += 1) {
+          merged.set(chunks[i], offset);
+          offset += chunks[i].length;
+        }
+        return merged;
+      }
+
+      function isFormDataBody(body) {
+        if (!body || typeof body !== 'object') return false;
+        if (typeof FormData !== 'undefined' && body instanceof FormData) return true;
+        return typeof body.entries === 'function' && Object.prototype.toString.call(body) === '[object FormData]';
+      }
+
+      function isBinaryBlobLike(value) {
+        if (!value || typeof value !== 'object') return false;
+        if (typeof Blob !== 'undefined' && value instanceof Blob) return true;
+        return typeof value.arrayBuffer === 'function';
+      }
+
+      async function encodeFormData(formData) {
+        const boundary = `----VibeOneFormBoundary${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+        const chunks = [];
+        for (const [rawName, value] of formData.entries()) {
+          const fieldName = escapeMultipartParam(rawName);
+          if (isBinaryBlobLike(value)) {
+            const filename = escapeMultipartParam(value.name || 'blob');
+            const mime = String(value.type || 'application/octet-stream').replace(/[\r\n]+/g, '');
+            chunks.push(
+              utf8Encode(
+                `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`
+              )
+            );
+            chunks.push(new Uint8Array(await value.arrayBuffer()));
+            chunks.push(utf8Encode('\r\n'));
+          } else {
+            chunks.push(
+              utf8Encode(`--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"\r\n\r\n`)
+            );
+            chunks.push(utf8Encode(String(value ?? '')));
+            chunks.push(utf8Encode('\r\n'));
+          }
+        }
+        chunks.push(utf8Encode(`--${boundary}--\r\n`));
+        return {
+          bytes: concatUint8Arrays(chunks),
+          contentType: `multipart/form-data; boundary=${boundary}`,
+        };
+      }
+
+      async function encodeRequestBody(body) {
+        if (body == null) return { bytes: new Uint8Array(0), contentType: null };
+        if (typeof body === 'string') return { bytes: utf8Encode(body), contentType: null };
+        if (body instanceof Uint8Array) return { bytes: body, contentType: null };
+        if (body instanceof ArrayBuffer) return { bytes: new Uint8Array(body), contentType: null };
+        if (ArrayBuffer.isView(body)) {
+          return { bytes: new Uint8Array(body.buffer, body.byteOffset, body.byteLength), contentType: null };
+        }
+        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+          return {
+            bytes: utf8Encode(body.toString()),
+            contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
+          };
+        }
+        if (isFormDataBody(body)) {
+          return encodeFormData(body);
+        }
+        if (isBinaryBlobLike(body)) {
+          return {
+            bytes: new Uint8Array(await body.arrayBuffer()),
+            contentType: body.type ? String(body.type) : null,
+          };
+        }
+        return { bytes: utf8Encode(String(body)), contentType: null };
+      }
+
       return {
         getMode,
         getConfig,
@@ -268,6 +365,7 @@
         resolveWsUrl,
         resolveAssetUrl,
         fetchAssetBlobUrl,
+        encodeRequestBody,
         fetch: apiFetch,
         apiFetch,
         openSocket,

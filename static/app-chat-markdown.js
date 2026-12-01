@@ -182,6 +182,7 @@
           : safeHtml;
       if (container.dataset) container.dataset.renderedLen = String((markdownText || '').length);
       decorateMarkdownLinks(container);
+      if (typeof decorateMarkdownAlerts === 'function') decorateMarkdownAlerts(container);
 
       container.querySelectorAll('pre').forEach((pre) => {
         if (pre.parentElement && pre.parentElement.classList.contains('code-wrap')) return;

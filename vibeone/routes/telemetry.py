@@ -1,5 +1,6 @@
 """Lightweight frontend telemetry ingestion, rotation, query, and HTTP trace helpers."""
 
+import asyncio
 import json
 import logging
 import os
@@ -8,9 +9,8 @@ import sys
 import tempfile
 import threading
 import time
-from collections import deque
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, BinaryIO, Callable, Dict, Iterator, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ValidationError
@@ -144,6 +144,24 @@ class TelemetryLogStore:
                 fh.write(payload)
         return len(records)
 
+    @staticmethod
+    def _iter_lines_reverse(fh: BinaryIO, chunk_size: int = 65536) -> Iterator[str]:
+        fh.seek(0, os.SEEK_END)
+        pos = fh.tell()
+        carry = b""
+        while pos > 0:
+            read_size = min(chunk_size, pos)
+            pos -= read_size
+            fh.seek(pos)
+            buf = fh.read(read_size) + carry
+            lines = buf.split(b"\n")
+            carry = lines[0]
+            for raw in reversed(lines[1:]):
+                if raw:
+                    yield raw.decode("utf-8", errors="replace").strip()
+        if carry:
+            yield carry.decode("utf-8", errors="replace").strip()
+
     def query_recent(
         self,
         *,
@@ -157,45 +175,60 @@ class TelemetryLogStore:
         since_ts: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         max_items = max(1, min(int(limit or 100), 500))
-        candidates = [self.log_path]
-        rotated_one = Path(f"{self.log_path}.1")
-        if rotated_one.is_file():
-            candidates.append(rotated_one)
-
-        matched: deque = deque(maxlen=max_items)
+        candidates = [self.log_path, Path(f"{self.log_path}.1")]
+        handles: List[BinaryIO] = []
         with self._lock:
-            files_to_read = [p for p in reversed(candidates) if p.is_file()]
-            for path in files_to_read:
+            for path in candidates:
+                if not path.is_file():
+                    continue
                 try:
-                    with path.open("r", encoding="utf-8", errors="replace") as fh:
-                        for raw_line in fh:
-                            raw_line = raw_line.strip()
-                            if not raw_line:
-                                continue
-                            try:
-                                rec = json.loads(raw_line)
-                            except json.JSONDecodeError:
-                                continue
-                            if trace_id and rec.get("trace_id") != trace_id:
-                                continue
-                            if cid and rec.get("cid") != cid:
-                                continue
-                            if session_id and rec.get("session_id") != session_id:
-                                continue
-                            if cat and rec.get("cat") != cat:
-                                continue
-                            if event and rec.get("event") != event:
-                                continue
-                            if level and rec.get("level") != level:
-                                continue
-                            if since_ts is not None:
-                                rec_ts = float(rec.get("ts") or rec.get("server_ts") or 0)
-                                if rec_ts < since_ts:
-                                    continue
-                            matched.append(rec)
+                    handles.append(path.open("rb"))
                 except OSError:
                     continue
-        return list(matched)
+
+        matched: List[Dict[str, Any]] = []
+        try:
+            for fh in handles:
+                try:
+                    for raw_line in self._iter_lines_reverse(fh):
+                        if not raw_line:
+                            continue
+                        try:
+                            rec = json.loads(raw_line)
+                        except json.JSONDecodeError:
+                            continue
+                        if trace_id and rec.get("trace_id") != trace_id:
+                            continue
+                        if cid and rec.get("cid") != cid:
+                            continue
+                        if session_id and rec.get("session_id") != session_id:
+                            continue
+                        if cat and rec.get("cat") != cat:
+                            continue
+                        if event and rec.get("event") != event:
+                            continue
+                        if level and rec.get("level") != level:
+                            continue
+                        if since_ts is not None:
+                            rec_ts = float(rec.get("ts") or rec.get("server_ts") or 0)
+                            if rec_ts < since_ts:
+                                continue
+                        matched.append(rec)
+                        if len(matched) >= max_items:
+                            break
+                except OSError:
+                    continue
+                if len(matched) >= max_items:
+                    break
+        finally:
+            for fh in handles:
+                try:
+                    fh.close()
+                except OSError:
+                    pass
+
+        matched.reverse()
+        return matched
 
 
 def log_http_trace(request: Request, status_code: int, duration_ms: float) -> Tuple[str, str]:
@@ -300,7 +333,8 @@ def build_telemetry_router(
         since_ts: Optional[float] = None,
         _=Depends(require_http_auth),
     ):
-        items = log_store.query_recent(
+        items = await asyncio.to_thread(
+            log_store.query_recent,
             limit=limit,
             trace_id=trace_id,
             cid=cid,
