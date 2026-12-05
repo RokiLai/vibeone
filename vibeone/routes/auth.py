@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from .. import auth_http, config, passkey
 from ..qr import render_qr_svg
+from ..qr_auth import DirectQrLoginStore
 from ..schemas import (
     AuthRequest,
     PasskeyLoginVerifyRequest,
@@ -27,9 +28,18 @@ class DirectPasskeyRegOptionsRequest(BaseModel):
     bind_token: str = ""
 
 
+class DirectQrCreateRequest(BaseModel):
+    label: str = ""
+
+
+class DirectQrClaimRequest(BaseModel):
+    poll_secret: str
+
+
 _PASSKEY_CHALLENGES: Dict[str, Dict[str, Any]] = {}
 _PASSKEY_CHALLENGE_TTL = 300.0
 _DIRECT_BIND_TOKENS: Dict[str, float] = {}
+_DIRECT_QR_STORE = DirectQrLoginStore()
 
 
 def _prune_bind_tokens() -> None:
@@ -293,6 +303,78 @@ def build_auth_router(
         response.delete_cookie(config.LEGACY_AUTH_COOKIE_NAME, path="/")
         return {"ok": True}
 
+    @router.post("/api/auth/qr/session")
+    async def create_direct_qr_session(
+        request: Request,
+        body: Optional[DirectQrCreateRequest] = Body(default=None),
+    ):
+        client_ip = auth_http._get_client_ip(request)
+        auth_http._check_auth_rate_limit(client_ip)
+        _DIRECT_QR_STORE.check_create_rate_limit(client_ip)
+        label = getattr(body, "label", "") if body else ""
+        sess = _DIRECT_QR_STORE.create_session(label=label, client_ip=client_ip)
+        _, origin = passkey.resolve_rp_and_origin(request)
+        login_url = f"{origin.rstrip('/')}/?direct_login={sess.token}"
+        return {
+            "ok": True,
+            "qr_token": sess.token,
+            "poll_secret": sess.poll_secret,
+            "login_url": login_url,
+            "svg": render_qr_svg(login_url),
+            "expires_at": int(sess.expires_at),
+        }
+
+    @router.get("/api/auth/qr/session/{qr_token}")
+    async def get_direct_qr_session(qr_token: str, _token: str = Depends(require_http_auth)):
+        sess = _DIRECT_QR_STORE.get_session(qr_token)
+        if not sess:
+            return {"status": "expired"}
+        return {
+            "status": sess.status,
+            "label": sess.label,
+            "client_ip": sess.client_ip,
+            "expires_at": int(sess.expires_at),
+        }
+
+    @router.post("/api/auth/qr/session/{qr_token}/approve")
+    async def approve_direct_qr_session(qr_token: str, _token: str = Depends(require_http_auth)):
+        sess = _DIRECT_QR_STORE.approve_session(qr_token)
+        if not sess:
+            raise HTTPException(status_code=404, detail="扫码登录请求已过期或已处理")
+        return {"ok": True, "status": "approved"}
+
+    @router.post("/api/auth/qr/session/{qr_token}/claim")
+    async def claim_direct_qr_session(
+        qr_token: str,
+        body: DirectQrClaimRequest,
+        request: Request,
+        response: Response,
+    ):
+        client_ip = auth_http._get_client_ip(request)
+        auth_http._check_auth_rate_limit(client_ip)
+        _DIRECT_QR_STORE.check_claim_rate_limit(client_ip)
+        status, _sess = _DIRECT_QR_STORE.claim_session(qr_token, body.poll_secret)
+        if status == "expired":
+            return {"ok": False, "status": "expired"}
+        if status == "forbidden":
+            auth_http._record_auth_failure(client_ip)
+            raise HTTPException(status_code=403, detail="Invalid poll secret")
+        if status == "pending":
+            return {"ok": False, "status": "pending"}
+        auth_http._clear_auth_failures(client_ip)
+        _issue_auth_cookie(request, response)
+        return {"ok": True, "status": "approved"}
+
+    @router.post("/api/auth/sessions/revoke-others")
+    async def revoke_other_sessions_api(request: Request, _token: str = Depends(require_http_auth)):
+        cookie_token = (
+            request.cookies.get(config.AUTH_COOKIE_NAME)
+            or request.cookies.get(config.LEGACY_AUTH_COOKIE_NAME)
+        )
+        st = get_store()
+        revoked = st.revoke_other_auth_sessions(keep_raw_token=cookie_token)
+        return {"ok": True, "revoked": revoked, "remaining": st.count_auth_sessions()}
+
     return router, {
         "_issue_auth_cookie": _issue_auth_cookie,
         "_create_passkey_challenge": _create_passkey_challenge,
@@ -308,4 +390,9 @@ def build_auth_router(
         "auth_check": auth_check,
         "get_auth_token": get_auth_token,
         "logout": logout,
+        "create_direct_qr_session": create_direct_qr_session,
+        "get_direct_qr_session": get_direct_qr_session,
+        "approve_direct_qr_session": approve_direct_qr_session,
+        "claim_direct_qr_session": claim_direct_qr_session,
+        "revoke_other_sessions_api": revoke_other_sessions_api,
     }

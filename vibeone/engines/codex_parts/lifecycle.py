@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import WebSocket
 
 from ... import config
+from ..acp_parts.recovery import ACP_NEW_SESSION_TIMEOUT_SECONDS, ACP_TIMEOUT_STALE_SECONDS
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -15,6 +16,12 @@ logger = config.logger
 
 class CodexLifecycleMixin:
     """Subprocess spawn/stop, thread cache helpers, and thread start/resume."""
+
+    def _resolve_current_binary(self) -> Optional[str]:
+        try:
+            return config.resolve_codex_binary()
+        except Exception:
+            return None
 
     def _invalidate_thread_cache(self) -> None:
         self._thread_list_cache = None
@@ -77,6 +84,7 @@ class CodexLifecycleMixin:
         )
         self._recent_stderr.clear()
         self.proc = proc
+        self._record_spawned_binary(codex_bin, via_resolver=True)
         self._stdout_task = asyncio.create_task(self._read_stdout_loop(proc))
         self._stderr_task = asyncio.create_task(self._read_stderr_loop(proc))
 
@@ -169,7 +177,7 @@ class CodexLifecycleMixin:
                     logger.info("Could not resume Codex thread %s (%s); creating new thread", saved_sid, exc)
 
             if not resumed:
-                await self._create_new_session(clear_history=not bool(self.items))
+                await self._create_new_session(clear_history=not bool(self.items), allow_recovery=False)
 
             self.connected = True
             self.last_error = None
@@ -202,8 +210,43 @@ class CodexLifecycleMixin:
         turns = (res.get("thread") or {}).get("turns") or []
         return res, self._convert_codex_turns_to_items(turns)
 
+    def _build_new_thread_params(self, cwd: str) -> Dict[str, Any]:
+        pref_mode = self._get_preferred_mode()
+        approval_policy, sandbox_mode, _ = self._mode_to_codex_policy(pref_mode)
+        pref_model = str(self._get_preferred_model() or self._default_model_id or "")
+        base_model, _ = self._split_model_and_effort(pref_model)
+        params: Dict[str, Any] = {
+            "cwd": cwd,
+            "approvalPolicy": approval_policy,
+            "sandbox": sandbox_mode,
+        }
+        if base_model:
+            params["model"] = base_model
+        return params
+
+    async def _send_new_session_with_recovery(
+        self, cwd: str, *, allow_recovery: bool = True
+    ) -> Dict[str, Any]:
+        if allow_recovery:
+            await self.maybe_reload_if_binary_updated(notify_siblings=True)
+        try:
+            return await self._send_request(
+                "thread/start",
+                self._build_new_thread_params(cwd),
+                timeout=ACP_NEW_SESSION_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            if not allow_recovery or not self._can_auto_reload_now(ACP_TIMEOUT_STALE_SECONDS):
+                raise
+            await self._reload_acp_subprocess_unlocked("thread_start_timeout")
+            return await self._send_request(
+                "thread/start",
+                self._build_new_thread_params(cwd),
+                timeout=ACP_NEW_SESSION_TIMEOUT_SECONDS,
+            )
+
     async def _create_new_session(
-        self, clear_history: bool = True, workdir: Optional[str] = None
+        self, clear_history: bool = True, workdir: Optional[str] = None, *, allow_recovery: bool = True
     ) -> None:
         if workdir is not None:
             self.workdir = self._normalize_workdir(workdir)
@@ -211,19 +254,7 @@ class CodexLifecycleMixin:
         self._unhide_workdir(self.workdir)
         self._remember_workdir(self.workdir)
 
-        pref_mode = self._get_preferred_mode()
-        approval_policy, sandbox_mode, _ = self._mode_to_codex_policy(pref_mode)
-        pref_model = str(self._get_preferred_model() or self._default_model_id or "")
-        base_model, _ = self._split_model_and_effort(pref_model)
-        params: Dict[str, Any] = {
-            "cwd": self.workdir,
-            "approvalPolicy": approval_policy,
-            "sandbox": sandbox_mode,
-        }
-        if base_model:
-            params["model"] = base_model
-
-        new_res = await self._send_request("thread/start", params, timeout=30.0)
+        new_res = await self._send_new_session_with_recovery(self.workdir, allow_recovery=allow_recovery)
         thread_obj = new_res.get("thread") or {}
         new_sid = str(thread_obj.get("id") or "").strip()
         if not new_sid:
@@ -309,6 +340,7 @@ class CodexLifecycleMixin:
                 fut.cancel()
         self._turn_futures.clear()
         self._thread_turn_ids.clear()
+        self._compact_sids.clear()
         await super()._stop_unlocked()
 
     async def _fork_current_session(

@@ -117,6 +117,11 @@
         [/^离线 · (.+)$/, (_, t) => `Offline · ${t}`],
         [/^已吊销客户端 (.+)$/, (_, c) => `Revoked client ${c}`],
         [/^允许新设备（(.+)）连接到你的本机吗？$/, (_, d) => `Allow new device (${d}) to connect to your computer?`],
+        [/^允许新设备（(.+)）直接登录本机吗？$/, (_, d) => `Allow new device (${d}) to sign in directly to your computer?`],
+        [/^允许新设备（(.+)）通过中继连接到你的本机吗？$/, (_, d) => `Allow new device (${d}) to connect via relay to your computer?`],
+        [/^已退出其他 (\d+) 台直连设备$/, (_, n) => `Signed out ${n} other direct device(s)`],
+        [/^无法启动摄像头：(.+)$/, (_, e) => `Unable to start camera: ${e}`],
+        [/^(错误:\s*)?检测到 (ACP|Codex) 进程无响应或已更新，已自动重启恢复，可点击「继续」接续执行。$/, (_, p, eng) => `${p ? 'Error: ' : ''}Detected ${eng} process was unresponsive or updated; auto-restarted to recover. Tap "Resume" to continue.`],
         [/^错误:\s*(.*)$/, (_, e) => `Error: ${e}`],
       ];
 

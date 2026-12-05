@@ -27,10 +27,7 @@ class ACPLifecycleMixin:
     """ACP subprocess startup/shutdown, model/mode setup, and profile switching."""
 
     async def start(self) -> None:
-        async with self._start_lock:
-            if self.proc and self.proc.returncode is None and self.connected:
-                return
-            await self._spawn_and_initialize()
+        await self._run_start_shielded(stop_first=False)
 
     async def _spawn_and_initialize(self) -> None:
         if self.proc or self._stdout_task or self._stderr_task:
@@ -66,7 +63,7 @@ class ACPLifecycleMixin:
             limit=16 * 1024 * 1024,  # 16MB line buffer for large diffs/outputs
         )
         self.proc = proc
-        self._record_spawned_binary(agy_bin)
+        self._record_spawned_binary(agy_bin, via_resolver=True)
         if hasattr(self, "_recent_stderr"):
             self._recent_stderr.clear()
         self._stdout_task = asyncio.create_task(self._read_stdout_loop(proc))
@@ -363,6 +360,11 @@ class ACPLifecycleMixin:
 
         for rt in self._runtimes.values():
             self._cancel_unsolicited_push(rt)
+            rt.loaded_in_acp = False
+            rt.pending_permissions.clear()
+        self._perm_to_sid.clear()
+        proc = self.proc
+        self.proc = None
         tasks = [t for t in (self._stdout_task, self._stderr_task) if t and not t.done()]
         self._stdout_task = None
         self._stderr_task = None
@@ -371,8 +373,6 @@ class ACPLifecycleMixin:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
-        proc = self.proc
-        self.proc = None
         if proc and proc.returncode is None:
             try:
                 proc.terminate()
@@ -385,6 +385,16 @@ class ACPLifecycleMixin:
                     pass
 
     async def stop(self) -> None:
+        cur_task = asyncio.current_task()
+        start_tasks = [
+            t
+            for t in list(getattr(self, "_start_tasks", ()) or ())
+            if t is not cur_task and not t.done()
+        ]
+        for t in start_tasks:
+            t.cancel()
+        if start_tasks:
+            await asyncio.gather(*start_tasks, return_exceptions=True)
         await self._stop_unlocked()
 
     async def switch_profile(self, profile: str, force: bool = False) -> Dict[str, Any]:

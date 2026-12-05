@@ -171,10 +171,12 @@ class ACPVisibilityMixin:
                 else None
             )
             if prev_empty and (target_workdir is None or self._same_dir(prev_workdir, target_workdir)):
-                if broadcast_all:
-                    await self.broadcast({"type": "snapshot", "data": self.get_snapshot(sid=prev_sid)})
-                await self.broadcast({"type": "sessions_changed"}, targets=other_targets)
-                return prev_sid
+                reloaded = await self.maybe_reload_if_binary_updated(notify_siblings=True)
+                if not reloaded:
+                    if broadcast_all:
+                        await self.broadcast({"type": "snapshot", "data": self.get_snapshot(sid=prev_sid)})
+                    await self.broadcast({"type": "sessions_changed"}, targets=other_targets)
+                    return prev_sid
 
             await self._create_new_session(clear_history=True, workdir=target_workdir)
             if (

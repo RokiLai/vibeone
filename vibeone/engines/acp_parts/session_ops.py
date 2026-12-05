@@ -413,6 +413,7 @@ class ACPSessionOpsMixin:
         target_sid = sid or self.session_id
         if not target_sid:
             return
+        await self._ensure_session_loaded(target_sid, restore_mode=False)
         await self._send_request(
             "session/set_mode",
             {"sessionId": target_sid, "modeId": mode_id},
@@ -436,6 +437,7 @@ class ACPSessionOpsMixin:
         valid_ids = self._get_available_model_ids()
         if valid_ids and model_id not in valid_ids:
             raise ValueError(f"不支持的模型: {model_id}")
+        await self._ensure_session_loaded(target_sid, restore_model=False)
         await self._send_request(
             "session/set_model",
             {"sessionId": target_sid, "modelId": model_id},

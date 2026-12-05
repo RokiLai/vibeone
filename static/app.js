@@ -42,9 +42,14 @@
         return;
       }
       await checkAuthAndBoot();
-      if (!state.booted && typeof location !== 'undefined' && new URLSearchParams(location.search || '').get('relay_approve')) {
+      const bootParams = typeof location !== 'undefined' ? new URLSearchParams(location.search || '') : null;
+      if (!state.booted && bootParams && bootParams.get('relay_approve')) {
         if (typeof showOfflineOverlay === 'function') {
           showOfflineOverlay('正在授权新设备登录，请先点击「Passkey 一键连接」验证身份，验证后将自动授权。', { rejected: true });
+        }
+      } else if (!state.booted && bootParams && bootParams.get('direct_login')) {
+        if (typeof showAuthOverlay === 'function') {
+          showAuthOverlay('正在授权新设备登录，请先解锁当前设备，解锁后将自动弹出授权确认。');
         }
       }
     })();

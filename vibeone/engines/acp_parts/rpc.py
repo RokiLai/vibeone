@@ -100,6 +100,7 @@ class ACPRpcMixin:
     async def _read_stdout_loop(self, proc: asyncio.subprocess.Process) -> None:
         assert proc and proc.stdout
         loop_error: Optional[Exception] = None
+        cancelled = False
         try:
             while True:
                 raw = await proc.stdout.readline()
@@ -125,13 +126,14 @@ class ACPRpcMixin:
                         exc,
                     )
         except asyncio.CancelledError:
+            cancelled = True
             return
         except Exception as exc:
             loop_error = exc
             logger.exception("Error in ACP stdout loop: %s", exc)
         finally:
             self._flush_pending_items()
-            if self.proc is proc:
+            if not cancelled and self.proc is proc:
                 if getattr(proc, "returncode", None) is None and loop_error is not None:
                     try:
                         proc.terminate()
@@ -258,6 +260,8 @@ class ACPRpcMixin:
             perm = self._fallback_permissions.pop(skey, None)
         if not perm:
             return False
+        if sid and sid in self._runtimes:
+            self._runtimes[sid].last_activity_ts = time.time()
         if cancelled or not option_id:
             result_payload = {"outcome": {"outcome": "cancelled"}}
         else:

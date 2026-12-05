@@ -171,7 +171,7 @@ class SecurityHardeningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(resp.headers.get("Referrer-Policy"), "no-referrer")
-        self.assertIn("camera=()", resp.headers.get("Permissions-Policy", ""))
+        self.assertIn("camera=(self)", resp.headers.get("Permissions-Policy", ""))
         self.assertIn("frame-ancestors 'none'", resp.headers.get("Content-Security-Policy", ""))
 
         async def _sandbox_next(_request):

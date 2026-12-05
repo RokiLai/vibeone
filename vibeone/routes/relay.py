@@ -1,12 +1,20 @@
 """Host-side HTTP routes for E2EE Relay status, pairing refresh, and client revocation."""
 
+import asyncio
+import json
+import re
+import urllib.error
+import urllib.request
 from typing import Any, Callable, Dict, Optional, Tuple
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import config
 from ..qr import render_qr_svg
+
+_RELAY_QR_TOKEN_RE = re.compile(r"^qr_[A-Za-z0-9_-]{8,128}$")
 
 
 class ApproveRelayClientRequest(BaseModel):
@@ -30,6 +38,43 @@ def _normalize_public_relay_http(raw: str) -> str:
     if s.endswith("/relay/host"):
         s = s[: -len("/relay/host")]
     return s.rstrip("/")
+
+
+def _resolve_relay_http_base(bridge: Any) -> str:
+    raw = (
+        getattr(bridge, "relay_url", "")
+        or config.VIBEONE_RELAY_URL
+        or config.VIBEONE_RELAY_PUBLIC_URL
+    )
+    return _normalize_public_relay_http(raw)
+
+
+def _relay_http_json(
+    method: str,
+    url: str,
+    payload: Optional[Dict[str, Any]] = None,
+    timeout: float = 8.0,
+) -> Tuple[int, Dict[str, Any]]:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Invalid relay URL")
+    data_bytes = None
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        data_bytes = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return int(resp.status), (json.loads(raw) if raw.strip() else {})
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        try:
+            err_data = json.loads(raw) if raw.strip() else {}
+        except Exception:
+            err_data = {"detail": raw or str(exc)}
+        return int(exc.code), err_data
 
 
 def build_relay_router(
@@ -105,6 +150,82 @@ def build_relay_router(
             "host_pub_b64": bridge.identity.public_key_b64,
         }
 
+    @router.get("/api/relay/qr/session/{qr_token}", dependencies=[Depends(require_http_auth)])
+    async def get_relay_qr_session(qr_token: str):
+        tok = str(qr_token or "").strip()
+        if not _RELAY_QR_TOKEN_RE.fullmatch(tok):
+            raise HTTPException(status_code=400, detail="Invalid QR token")
+        bridge = get_relay_bridge()
+        if bridge is None:
+            raise HTTPException(status_code=400, detail="Relay is not enabled")
+        base = _resolve_relay_http_base(bridge)
+        if not base:
+            raise HTTPException(status_code=400, detail="Relay URL is not configured")
+        try:
+            status_code, data = await asyncio.to_thread(
+                _relay_http_json,
+                "GET",
+                f"{base}/relay/qr/session/{tok}",
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"查询中继扫码会话失败: {exc}") from exc
+        if status_code >= 400:
+            raise HTTPException(status_code=502, detail=data.get("detail") or "查询中继扫码会话失败")
+        return data
+
+    @router.post("/api/relay/qr/session/{qr_token}/approve", dependencies=[Depends(require_http_auth)])
+    async def approve_relay_qr_session(qr_token: str):
+        tok = str(qr_token or "").strip()
+        if not _RELAY_QR_TOKEN_RE.fullmatch(tok):
+            raise HTTPException(status_code=400, detail="Invalid QR token")
+        bridge = get_relay_bridge()
+        if bridge is None:
+            raise HTTPException(status_code=400, detail="Relay is not enabled")
+        base = _resolve_relay_http_base(bridge)
+        if not base:
+            raise HTTPException(status_code=400, detail="Relay URL is not configured")
+        try:
+            status_code, info = await asyncio.to_thread(
+                _relay_http_json,
+                "GET",
+                f"{base}/relay/qr/session/{tok}",
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"查询中继扫码会话失败: {exc}") from exc
+        if (
+            status_code >= 400
+            or info.get("status") != "pending"
+            or not info.get("client_id")
+            or not info.get("public_key_b64")
+        ):
+            raise HTTPException(status_code=404, detail="扫码登录请求已过期或已处理")
+        ok = bridge.approve_client(
+            str(info["client_id"]),
+            str(info["public_key_b64"]),
+            label=str(info.get("label") or ""),
+        )
+        if not ok:
+            raise HTTPException(status_code=400, detail="本机授权新设备失败")
+        try:
+            post_status, post_data = await asyncio.to_thread(
+                _relay_http_json,
+                "POST",
+                f"{base}/relay/qr/session/{tok}/approve",
+                {
+                    "device_id": bridge.identity.device_id,
+                    "host_pub_b64": bridge.identity.public_key_b64,
+                },
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"通知新设备失败: {exc}") from exc
+        if post_status >= 400:
+            raise HTTPException(status_code=502, detail=post_data.get("detail") or "通知新设备失败")
+        return {
+            "ok": True,
+            "status": "approved",
+            "device_id": bridge.identity.device_id,
+        }
+
     return router, {
         "relay_status": relay_status,
         "list_relay_clients": list_relay_clients,
@@ -112,4 +233,6 @@ def build_relay_router(
         "revoke_relay_client": revoke_relay_client,
         "grant_relay_passkey": grant_relay_passkey,
         "approve_relay_client": approve_relay_client,
+        "get_relay_qr_session": get_relay_qr_session,
+        "approve_relay_qr_session": approve_relay_qr_session,
     }

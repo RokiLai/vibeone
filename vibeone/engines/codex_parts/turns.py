@@ -43,6 +43,7 @@ class CodexTurnsMixin:
             target_sid = str(sid or "").strip() or self.session_id
             if not target_sid:
                 raise RuntimeError("Codex 会话未就绪")
+            await self._ensure_session_loaded(target_sid)
             return await self._fork_current_session(target_sid, origin_ws=origin_ws)
         return await super().send_prompt(text, display_text=display_text, images=images, sid=sid)
 
@@ -95,6 +96,7 @@ class CodexTurnsMixin:
                     {"threadId": target_sid, "expectedTurnId": turn_id, "input": input_blocks},
                     timeout=10.0,
                 )
+                rt.last_activity_ts = time.time()
                 user_item = {
                     "id": f"user_{uuid.uuid4().hex[:12]}",
                     "type": "user",
@@ -122,6 +124,7 @@ class CodexTurnsMixin:
         was_slash_cmd = prompt_text.lstrip().startswith("/")
         try:
             await self.await_session_resume(sid)
+            await self._ensure_session_loaded(sid)
             clean_prompt = prompt_text.strip()
             low_prompt = clean_prompt.lower()
             is_compact = low_prompt == "/compact" or low_prompt.startswith("/compact ")
@@ -226,6 +229,9 @@ class CodexTurnsMixin:
                 sid=sid,
             )
             logger.info("Codex prompt turn finished (sid=%s, stopReason=%s)", sid[:8], stop_reason)
+        except asyncio.CancelledError:
+            stop_reason = "cancelled"
+            raise
         except Exception as exc:
             failed = True
             logger.error("Codex prompt turn failed (sid=%s): %s", sid[:8], exc)

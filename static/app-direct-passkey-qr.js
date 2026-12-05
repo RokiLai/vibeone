@@ -4,9 +4,67 @@
     const VibeDirectPasskeyQr = (() => {
       const STORAGE_KEY = 'vibeone_direct_public_url_v1';
       let pendingDirectBindToken = '';
+      let directQrPollTimer = null;
 
       function byId(id) {
         return typeof document !== 'undefined' ? document.getElementById(id) : null;
+      }
+
+      function stopDirectQrLoginPolling() {
+        if (directQrPollTimer) {
+          clearInterval(directQrPollTimer);
+          directQrPollTimer = null;
+        }
+      }
+
+      async function startDirectQrLogin() {
+        stopDirectQrLoginPolling();
+        const box = byId('direct-login-qr-box');
+        const imgBox = byId('direct-login-qr-img');
+        const statusEl = byId('direct-login-qr-status');
+        if (!box || !imgBox) return;
+        try {
+          const label = (navigator.platform || 'Browser').slice(0, 40);
+          const res = await apiFetch('/api/auth/qr/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ label }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.qr_token || !data.poll_secret) {
+            throw new Error(data.detail || '生成登录二维码失败');
+          }
+          imgBox.innerHTML = data.svg || '';
+          if (statusEl) statusEl.textContent = '请用已登录的 VibeOne 点击「扫一扫」确认登录（2分钟内有效）';
+          box.classList.remove('hidden');
+
+          directQrPollTimer = setInterval(async () => {
+            try {
+              const pRes = await apiFetch(`/api/auth/qr/session/${encodeURIComponent(data.qr_token)}/claim`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ poll_secret: data.poll_secret }),
+              });
+              const pData = await pRes.json().catch(() => ({}));
+              if (pRes.status === 403 || pData.status === 'expired') {
+                stopDirectQrLoginPolling();
+                if (statusEl) statusEl.textContent = '二维码已过期，请重新点击「已登录设备扫码登录」';
+                return;
+              }
+              if (pRes.ok && pData.ok && pData.status === 'approved') {
+                stopDirectQrLoginPolling();
+                box.classList.add('hidden');
+                if (typeof checkAuthAndBoot === 'function') checkAuthAndBoot();
+              }
+            } catch (_) {}
+          }, 2000);
+        } catch (err) {
+          if (typeof showAuthOverlay === 'function') {
+            showAuthOverlay(err?.message || '生成扫码登录失败');
+          }
+        }
       }
 
       async function generateBindQr() {
@@ -204,6 +262,7 @@
         const btnQr = byId('btn-direct-passkey-bind-qr');
         const btnHere = byId('btn-direct-passkey-bind-here');
         const btnNow = byId('btn-direct-passkey-bind-now');
+        const btnDirectQrLogin = byId('btn-direct-qr-login');
         if (input && !input.value) {
           try { input.value = localStorage.getItem(STORAGE_KEY) || ''; } catch (_) {}
           if (!input.value && typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname)) {
@@ -212,6 +271,7 @@
         }
         if (btnQr) btnQr.addEventListener('click', generateBindQr);
         if (btnHere) btnHere.addEventListener('click', bindHere);
+        if (btnDirectQrLogin) btnDirectQrLogin.addEventListener('click', startDirectQrLogin);
         if (btnNow) {
           btnNow.addEventListener('click', () => {
             if (pendingDirectBindToken) completeDirectBind(pendingDirectBindToken);
@@ -221,5 +281,11 @@
 
       if (typeof document !== 'undefined') bindEvents();
 
-      return { generateBindQr, bindHere, initBindFromUrlIfPresent };
+      return {
+        generateBindQr,
+        bindHere,
+        initBindFromUrlIfPresent,
+        startDirectQrLogin,
+        stopDirectQrLoginPolling,
+      };
     })();

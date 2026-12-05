@@ -1,6 +1,7 @@
 {
   "app_scripts": [
     "app-i18n-dict.js",
+    "app-i18n-dict-qr.js",
     "app-i18n.js",
     "app-bootstrap.js",
     "app-telemetry.js",
@@ -30,6 +31,8 @@
     "app-relay-ui.js",
     "app-relay-auth.js",
     "app-direct-passkey-qr.js",
+    "app-qr-approve.js",
+    "app-qr-scanner.js",
     "app-image-viewer.js",
     "app-git-diff-format.js",
     "app-git-diff.js",

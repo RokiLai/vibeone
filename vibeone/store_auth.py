@@ -49,6 +49,27 @@ class StoreAuthMixin:
         self._conn.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,))
         self._conn.commit()
 
+    def count_auth_sessions(self) -> int:
+        now = time.time()
+        self._conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
+        self._conn.commit()
+        row = self._conn.execute("SELECT COUNT(*) FROM auth_sessions").fetchone()
+        return int(row[0]) if row else 0
+
+    def revoke_other_auth_sessions(self, keep_raw_token: Optional[str] = None) -> int:
+        now = time.time()
+        self._conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
+        if keep_raw_token and keep_raw_token.startswith("v1s_"):
+            keep_hash = self._hash_session_token(keep_raw_token)
+            cur = self._conn.execute(
+                "DELETE FROM auth_sessions WHERE token_hash != ?",
+                (keep_hash,),
+            )
+        else:
+            cur = self._conn.execute("DELETE FROM auth_sessions")
+        self._conn.commit()
+        return int(cur.rowcount or 0)
+
     def add_passkey(
         self,
         credential_id: str,

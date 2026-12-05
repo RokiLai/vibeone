@@ -227,14 +227,13 @@ class ACPTurnsMixin:
         self._unhide_workdir(rt.workdir)
         self._add_or_update_item(user_item, sid=sid)
         self.store.upsert_session(sid, rt.workdir, rt.title, touch=True, profile=self.current_profile)
-        await self.broadcast({"type": "item_upsert", "data": user_item}, sid=sid)
-
         self._cancel_unsolicited_push(rt)
         rt.is_busy = True
         rt.last_activity_ts = time.time()
         rt.cancel_requested = False
         rt.active_assistant_id = None
         rt.active_thought_id = None
+        await self.broadcast({"type": "item_upsert", "data": user_item}, sid=sid)
         await self.broadcast_status()
         await self.broadcast({"type": "sessions_changed"})
 
@@ -294,6 +293,7 @@ class ACPTurnsMixin:
         early_stop_msg = ""
         try:
             await self.await_session_resume(sid)
+            await self._ensure_session_loaded(sid)
             prompt_blocks = await self._build_prompt_blocks(prompt_text, images)
             res = await self._send_request(
                 "session/prompt",
@@ -354,6 +354,9 @@ class ACPTurnsMixin:
                 },
                 sid=sid,
             )
+        except asyncio.CancelledError:
+            stop_reason = "cancelled"
+            raise
         except Exception as exc:
             failed = True
             logger.error("Prompt turn failed (sid=%s): %s", sid[:8], exc)

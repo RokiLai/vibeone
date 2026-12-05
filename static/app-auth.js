@@ -266,9 +266,20 @@
         }
         state.manualClose = false;
         els.authOverlay.classList.add('hidden');
+        if (typeof VibeDirectPasskeyQr !== 'undefined' && typeof VibeDirectPasskeyQr.stopDirectQrLoginPolling === 'function') {
+          VibeDirectPasskeyQr.stopDirectQrLoginPolling();
+        }
+        const directQrBox = document.getElementById('direct-login-qr-box');
+        if (directQrBox) directQrBox.classList.add('hidden');
         connectWs();
         initWebPush();
         refreshPasskeyBindStatus();
+        if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingDirectLoginApprove === 'function') {
+          VibeQrScanner.checkPendingDirectLoginApprove();
+        }
+        if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingRelayApproveInDirectMode === 'function') {
+          VibeQrScanner.checkPendingRelayApproveInDirectMode();
+        }
       } catch (err) {
         if (err && err.name === 'NotAllowedError') return;
         showAuthOverlay('Passkey 解锁已取消或失败');
@@ -395,9 +406,20 @@
           state.manualClose = false;
           hideOfflineOverlay();
           els.authOverlay.classList.add('hidden');
+          if (typeof VibeDirectPasskeyQr !== 'undefined' && typeof VibeDirectPasskeyQr.stopDirectQrLoginPolling === 'function') {
+            VibeDirectPasskeyQr.stopDirectQrLoginPolling();
+          }
+          const directQrBox = document.getElementById('direct-login-qr-box');
+          if (directQrBox) directQrBox.classList.add('hidden');
           connectWs();
           initWebPush();
           refreshPasskeyBindStatus();
+          if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingDirectLoginApprove === 'function') {
+            VibeQrScanner.checkPendingDirectLoginApprove();
+          }
+          if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingRelayApproveInDirectMode === 'function') {
+            VibeQrScanner.checkPendingRelayApproveInDirectMode();
+          }
           if (typeof VibeRelayAuth !== 'undefined' && typeof VibeRelayAuth.checkPendingQrApprove === 'function') {
             VibeRelayAuth.checkPendingQrApprove();
           }

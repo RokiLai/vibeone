@@ -107,6 +107,7 @@ class CodexProtocolMixin:
             }
             if sid:
                 rt = self._get_or_create_runtime(sid)
+                rt.last_activity_ts = time.time()
                 rt.pending_permissions[key] = perm_record
                 self._perm_to_sid[key] = sid
             else:
@@ -147,6 +148,8 @@ class CodexProtocolMixin:
             perm = self._fallback_permissions.pop(skey, None)
         if not perm:
             return False
+        if sid and sid in self._runtimes:
+            self._runtimes[sid].last_activity_ts = time.time()
 
         cmethod = perm.get("codex_method") or ""
         cparams = perm.get("codex_params") or {}
@@ -234,6 +237,8 @@ class CodexProtocolMixin:
                 return
 
         rt = self._get_or_create_runtime(sid) if sid else None
+        if rt is not None:
+            rt.last_activity_ts = time.time()
         target_sid = sid or None
 
         if method == "item/agentMessage/delta":

@@ -29,7 +29,8 @@ class CodexManagerTest(unittest.IsolatedAsyncioTestCase):
         self.mgr = CodexAppServerManager(str(self.root), self.store)
         self.mgr.connected = True
         self.mgr.session_id = "thr_1"
-        self.mgr._get_or_create_runtime("thr_1", workdir=str(self.root), title="Test Codex")
+        rt = self.mgr._get_or_create_runtime("thr_1", workdir=str(self.root), title="Test Codex")
+        rt.loaded_in_acp = True
         self.mgr.broadcast = AsyncMock()
         self.written = []
 

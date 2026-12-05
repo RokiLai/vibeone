@@ -125,6 +125,7 @@ config.register_deferred_restart_hook(maybe_trigger_deferred_restart)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     manager.schedule_prewarm()
+    manager.start_binary_watcher()
     asyncio.create_task(asyncio.to_thread(cleanup_orphan_uploads))
     if relay_bridge is not None:
         app.state.relay_bridge = relay_bridge
@@ -175,7 +176,7 @@ async def add_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
-    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
     response.headers.setdefault("Content-Security-Policy", _DEFAULT_CSP)
     return response
 
