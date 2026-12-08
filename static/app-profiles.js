@@ -227,7 +227,11 @@
       if (canHotWsSwitch) {
         _snapshotCurrentProfileCache();
         _applyOptimisticProfileView(name, targetInfo.email || '');
-        sendWs({ type: 'switch_profile', profile: name });
+        state.switchingToProfile = name;
+        state.switchingToSessionId = '';
+        if (!sendWs({ type: 'switch_profile', profile: name })) {
+          state.switchingToProfile = '';
+        }
         loadSidebarSessions(true);
         loadProfiles();
         showToast(`已切换账号: ${name}`);
@@ -255,7 +259,11 @@
         }
         state.switchingProfile = '';
         _applyOptimisticProfileView(nextProfile, data.email || '');
-        sendWs({ type: 'switch_profile', profile: state.currentProfile });
+        state.switchingToProfile = state.currentProfile;
+        state.switchingToSessionId = '';
+        if (!sendWs({ type: 'switch_profile', profile: state.currentProfile })) {
+          state.switchingToProfile = '';
+        }
         loadSidebarSessions(true);
         await loadProfiles();
         showToast(`已切换账号: ${state.currentProfile}`);

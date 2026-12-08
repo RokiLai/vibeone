@@ -15,6 +15,7 @@
       }
     }
     syncAppViewportHeight();
+    document.querySelectorAll('link[data-async-css="1"][media="print"]').forEach((l) => { l.media = 'all'; });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', syncAppViewportHeight);
       window.visualViewport.addEventListener('scroll', syncAppViewportHeight);

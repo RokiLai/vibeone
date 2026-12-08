@@ -306,13 +306,22 @@ class CodexProtocolMixin:
                     ui_item["output"] = existing["output"]
                 self._add_or_update_item(ui_item, sid=sid)
                 await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
-            elif ui_item["type"] == "assistant" and method == "item/completed":
-                if ui_item.get("text"):
+            elif ui_item["type"] == "assistant":
+                if ui_item.get("kind") == "image_generation":
+                    rt.active_assistant_id = None
+                    rt.active_thought_id = None
                     existing = rt.items_by_id.get(ui_item["id"])
-                    if not existing:
-                        self._add_or_update_item(ui_item, sid=sid)
-                        await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
-                rt.active_assistant_id = None
+                    if existing and existing.get("ts"):
+                        ui_item["ts"] = existing["ts"]
+                    self._add_or_update_item(ui_item, sid=sid)
+                    await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
+                elif method == "item/completed":
+                    if ui_item.get("text") or ui_item.get("images"):
+                        existing = rt.items_by_id.get(ui_item["id"])
+                        if not existing or (ui_item.get("images") and not existing.get("images")):
+                            self._add_or_update_item(ui_item, sid=sid)
+                            await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
+                    rt.active_assistant_id = None
             elif ui_item["type"] == "thought" and method == "item/completed":
                 if ui_item.get("text") and not rt.items_by_id.get(ui_item["id"]):
                     self._add_or_update_item(ui_item, sid=sid)
@@ -336,6 +345,7 @@ class CodexProtocolMixin:
             if title and rt:
                 rt.title = title
                 self.store.upsert_session(sid, rt.workdir, title, profile=self.current_profile)
+                self._touch_thread_cache(sid, cwd=rt.workdir, name=title)
                 if sid == self.session_id:
                     self.store.set_meta("session_title", title)
                 await self.broadcast_status()
@@ -351,7 +361,14 @@ class CodexProtocolMixin:
                     fut.set_result({"status": "completed"})
 
         elif method == "turn/completed":
-            self._invalidate_thread_cache()
+            if sid:
+                self._touch_thread_cache(
+                    sid,
+                    cwd=rt.workdir if rt else None,
+                    name=rt.title if rt else None,
+                    updated_at=time.time(),
+                )
+            self._mark_thread_cache_stale()
             fut = self._turn_futures.get(sid)
             if fut and not fut.done():
                 fut.set_result(params.get("turn") or {})

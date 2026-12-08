@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import WebSocket
 
 from ... import config
+from ...handoff import delete_pending_handoff
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -17,11 +18,51 @@ logger = config.logger
 class CodexSessionsMixin:
     """Thread listing cache, session switching, removal, activation, and forking."""
 
+    @staticmethod
+    def _thread_list_signature(threads: Optional[List[Dict[str, Any]]]) -> Optional[Tuple[Tuple[str, str, str], ...]]:
+        """Return an order-preserving signature for thread list diffing."""
+        if threads is None:
+            return None
+        return tuple(
+            (
+                str(t.get("id") or "").strip(),
+                str(t.get("cwd") or "").strip(),
+                " ".join(str(t.get("name") or t.get("preview") or "").split())[:60],
+            )
+            for t in threads
+            if isinstance(t, dict) and str(t.get("id") or "").strip()
+        )
+
+    def _schedule_thread_list_bg_refresh(self, *, ensure_started: bool = False, broadcast_on_change: bool = True) -> None:
+        """Refresh cached threads in the background without blocking callers."""
+        if self._thread_list_bg_refresh is not None and not self._thread_list_bg_refresh.done():
+            return
+
+        async def _bg_refresh() -> None:
+            try:
+                if ensure_started and not self.connected:
+                    await self.start()
+                if not self.connected:
+                    return
+                prev_sig = self._thread_list_signature(self._thread_list_cache)
+                threads = await self._fetch_cached_threads(force_refresh=True)
+                if not broadcast_on_change or not self.connected:
+                    return
+                new_sig = self._thread_list_signature(threads)
+                if (prev_sig is None and bool(new_sig)) or (prev_sig is not None and new_sig != prev_sig):
+                    await self.broadcast({"type": "sessions_changed"})
+            except (asyncio.CancelledError, Exception):
+                pass
+
+        self._thread_list_bg_refresh = asyncio.create_task(
+            _bg_refresh(), name=f"codex-thread-list-refresh-{self.current_profile}"
+        )
+
     async def _fetch_cached_threads(
         self,
         max_age: float = 15.0,
         *,
-        stale_max_age: float = 120.0,
+        stale_max_age: Optional[float] = None,
         force_refresh: bool = False,
     ) -> List[Dict[str, Any]]:
         now = time.time()
@@ -29,21 +70,8 @@ class CodexSessionsMixin:
         if not force_refresh and self._thread_list_cache is not None:
             if age < max_age:
                 return self._thread_list_cache
-            if age < stale_max_age:
-                if (
-                    self._thread_list_bg_refresh is None
-                    or self._thread_list_bg_refresh.done()
-                ):
-                    async def _bg_refresh() -> None:
-                        try:
-                            await self._fetch_cached_threads(force_refresh=True)
-                        except Exception:
-                            pass
-
-                    self._thread_list_bg_refresh = asyncio.create_task(
-                        _bg_refresh(),
-                        name=f"codex-thread-list-refresh-{self.current_profile}",
-                    )
+            if stale_max_age is None or age < stale_max_age:
+                self._schedule_thread_list_bg_refresh(ensure_started=True, broadcast_on_change=True)
                 return self._thread_list_cache
 
         if self._thread_list_in_flight is not None and not self._thread_list_in_flight.done():
@@ -168,8 +196,14 @@ class CodexSessionsMixin:
                 self._remove_from_thread_cache(s)
 
         try:
-            await self.start()
-            threads = await self._fetch_cached_threads(max_age=15.0, force_refresh=force_refresh)
+            if not force_refresh and self._thread_list_cache is not None:
+                threads = await self._fetch_cached_threads(max_age=15.0, force_refresh=False)
+            elif not force_refresh and not include_hidden and merged:
+                self._schedule_thread_list_bg_refresh(ensure_started=True, broadcast_on_change=True)
+                threads = []
+            else:
+                await self.start()
+                threads = await self._fetch_cached_threads(max_age=15.0, force_refresh=force_refresh)
             for t in threads:
                 if not isinstance(t, dict):
                     continue
@@ -274,6 +308,7 @@ class CodexSessionsMixin:
             self._unmark_session_empty(sid)
             self._delete_saved_usage(sid)
             self._delete_saved_queue(sid)
+            delete_pending_handoff(self.store, sid)
             self._unarchive_sessions({sid})
             self._add_hidden_sessions({sid})
             self.store.delete_session(sid)

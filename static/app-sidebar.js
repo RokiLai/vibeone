@@ -231,7 +231,7 @@
             title: s.title,
           });
           if (!sent) return;
-          state.switchingToSessionId = s.session_id;
+          state.switchingToProfile = ''; state.switchingToSessionId = s.session_id;
           const prevSid = state.currentSessionId;
           if (prevSid && Array.isArray(state.sessionsCache)) {
             const prevEntry = state.sessionsCache.find((x) => x && x.session_id === prevSid);

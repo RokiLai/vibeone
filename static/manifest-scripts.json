@@ -2,6 +2,7 @@
   "app_scripts": [
     "app-i18n-dict.js",
     "app-i18n-dict-qr.js",
+    "app-i18n-dict-handoff.js",
     "app-i18n.js",
     "app-bootstrap.js",
     "app-telemetry.js",
@@ -26,6 +27,7 @@
     "app-composer.js",
     "app-picker-events.js",
     "app-profiles.js",
+    "app-handoff.js",
     "app-profile-login.js",
     "app-settings.js",
     "app-relay-ui.js",

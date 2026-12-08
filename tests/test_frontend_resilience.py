@@ -393,7 +393,7 @@ const VibeCrypto = {{}};
         self.assertEqual(out["remainingTimers"], 0)
 
     def test_snapshot_reconnect_updates_equal_length_seventh_and_expanded_tool(self):
-        ws_js = (ROOT / "static" / "app-websocket.js").read_text(encoding="utf-8")
+        ws_js = (ROOT / "static" / "app-chat-helpers.js").read_text(encoding="utf-8") + "\n" + (ROOT / "static" / "app-websocket.js").read_text(encoding="utf-8")
         harness = f"""
 let createdWs = null;
 const domUpdates = [];

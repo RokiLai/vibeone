@@ -55,16 +55,9 @@
       let lastLongTaskAt = 0;
       let suppressedLongTasks = 0;
 
-      const origFetch =
-        typeof window !== 'undefined' && typeof window.fetch === 'function'
-          ? window.fetch.bind(window)
-          : null;
-
+      const origFetch = typeof window !== 'undefined' && typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
       const nowMs = () => Date.now();
-      const perfNow = () =>
-        typeof performance !== 'undefined' && typeof performance.now === 'function'
-          ? performance.now()
-          : Date.now();
+      const perfNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
 
       function currentSessionContext() {
         const st = typeof state === 'object' && state ? state : null;
@@ -119,6 +112,24 @@
         };
       }
 
+      function getNavTiming() {
+        const out = { boot_ms: Math.round(perfNow()) };
+        if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return out;
+        try {
+          const nav = performance.getEntriesByType('navigation')[0];
+          if (nav) {
+            if (nav.type) out.nav_type = String(nav.type);
+            if (nav.workerStart > 0) out.sw_ms = Math.round(Math.max(0, nav.fetchStart - nav.workerStart));
+            out.ttfb_ms = Math.round(Math.max(0, (nav.responseStart || 0) - (nav.fetchStart || 0)));
+            out.html_ms = Math.round(Math.max(0, (nav.responseEnd || 0) - (nav.responseStart || 0)));
+            if (typeof nav.transferSize === 'number') out.html_bytes = nav.transferSize;
+          }
+          const fcp = performance.getEntriesByType('paint').find((p) => p.name === 'first-contentful-paint');
+          if (fcp) out.fcp_ms = Math.round(fcp.startTime || 0);
+        } catch (_) {}
+        return out;
+      }
+
       function track(event, data = null, opts = {}) {
         if (!event) return null;
         const ctx = currentSessionContext();
@@ -167,13 +178,9 @@
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
         const st = typeof state === 'object' && state ? state : null;
         if (st && st.manualClose) return false;
-        if (typeof els === 'object' && els && els.authOverlay && els.authOverlay.classList) {
-          if (!els.authOverlay.classList.contains('hidden')) return false;
-        }
+        if (typeof els === 'object' && els && els.authOverlay && els.authOverlay.classList && !els.authOverlay.classList.contains('hidden')) return false;
         const isRelay = typeof window !== 'undefined' && window.vibeTransport && window.vibeTransport.getMode() === 'relay';
-        if (isRelay && window.vibeRelay && typeof window.vibeRelay.isHostOnline === 'function' && !window.vibeRelay.isHostOnline()) {
-          return false;
-        }
+        if (isRelay && window.vibeRelay && typeof window.vibeRelay.isHostOnline === 'function' && !window.vibeRelay.isHostOnline()) return false;
         return true;
       }
 
@@ -190,9 +197,7 @@
 
         const isDirect = typeof window === 'undefined' || !window.vibeTransport || window.vibeTransport.getMode() === 'direct';
         if (isDirect && useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-          try {
-            if (navigator.sendBeacon('/api/telemetry', new Blob([payload], { type: 'application/json' }))) return;
-          } catch (_) {}
+          try { if (navigator.sendBeacon('/api/telemetry', new Blob([payload], { type: 'application/json' }))) return; } catch (_) {}
         }
 
         const sendFn = !isDirect && typeof window !== 'undefined' && window.vibeTransport
@@ -240,14 +245,7 @@
 
       function shouldLogApiPath(path, method) {
         if (method !== 'GET') return true;
-        return (
-          path === '/api/sessions' ||
-          path.startsWith('/api/sessions/') ||
-          path.startsWith('/api/git/') ||
-          path.startsWith('/api/file') ||
-          path.startsWith('/api/profiles') ||
-          path === '/api/auth/check'
-        );
+        return path === '/api/sessions' || path.startsWith('/api/sessions/') || path.startsWith('/api/git/') || path.startsWith('/api/file') || path.startsWith('/api/profiles') || path === '/api/auth/check';
       }
 
       function installFetchInstrumentation() {
@@ -437,17 +435,8 @@
           rafId = window.requestAnimationFrame(step);
         }
 
-        function startRaf() {
-          if (rafId !== null) return;
-          lastFrameTs = 0;
-          warmupFrames = 2;
-          rafId = window.requestAnimationFrame(step);
-        }
-        function stopRaf() {
-          if (rafId !== null && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(rafId);
-          rafId = null;
-          lastFrameTs = 0;
-        }
+        function startRaf() { if (rafId !== null) return; lastFrameTs = 0; warmupFrames = 2; rafId = window.requestAnimationFrame(step); }
+        function stopRaf() { if (rafId !== null && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(rafId); rafId = null; lastFrameTs = 0; }
 
         let hiddenAt = 0;
         if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -475,7 +464,7 @@
       installClickTracking();
       installErrorTracking();
       installJankMonitor();
-      track('app_boot', getBootMeta(), { cat: 'lifecycle', level: 'info' });
+      track('app_boot', { ...getBootMeta(), ...getNavTiming() }, { cat: 'lifecycle', level: 'info' });
 
       return {
         getClientId: () => cid,

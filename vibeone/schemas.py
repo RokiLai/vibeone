@@ -96,6 +96,23 @@ class RemoveWorkdirRequest(BaseModel):
     profile: Optional[str] = None
 
 
+class HandoffPreviewRequest(BaseModel):
+    source_profile: Optional[str] = None
+    source_session_id: Optional[str] = None
+    note: str = ""
+    max_chars: int = 12000
+
+
+class HandoffSessionRequest(BaseModel):
+    target_profile: str
+    source_profile: Optional[str] = None
+    source_session_id: Optional[str] = None
+    note: str = ""
+    context_override: Optional[str] = None
+    max_chars: int = 12000
+    archive_source: bool = False
+
+
 class PushSubscribeRequest(BaseModel):
     endpoint: str
     keys: Dict[str, str]

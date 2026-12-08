@@ -248,6 +248,36 @@
       });
     }
 
+    function renderAssistantImagesSlot(node, item) {
+      const slot = node ? node.querySelector('.asst-images') : null;
+      if (!slot) return;
+      const imgList = Array.isArray(item?.images) ? item.images.filter((im) => im && im.url) : [];
+      const isImgGen = item?.kind === 'image_generation';
+      const status = String(item?.status || '');
+      const failText = status === 'failed' ? String(item?.text || '').trim() : '';
+      const sig = `${item?.kind || ''}|${status}|${imgList.map((im) => im.url).join(',')}|${failText}`;
+      if (slot.dataset.imgSig === sig) return;
+      slot.dataset.imgSig = sig;
+      if (imgList.length) {
+        slot.innerHTML = imgList
+          .map(
+            (im, idx) =>
+              `<button type="button" data-img-idx="${idx}" class="block rounded-xl overflow-hidden border border-border/70 bg-black/20 hover:border-blue-400/60 active:opacity-85 transition focus:outline-none"><img src="${escapeHtml(im.url)}" alt="${escapeHtml(im.alt || '生成的图片')}" loading="lazy" decoding="async" class="max-w-full max-h-[420px] object-contain" /></button>`
+          )
+          .join('');
+        slot.classList.remove('hidden');
+      } else if (isImgGen && status === 'failed') {
+        slot.innerHTML = `<div class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-500/40 bg-rose-950/35 text-xs text-rose-200">${escapeHtml(failText || '图片生成失败')}</div>`;
+        slot.classList.remove('hidden');
+      } else if (isImgGen) {
+        slot.innerHTML = `<div class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-border/70 bg-card/70 text-xs text-slate-300 select-none"><span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-slate-500 border-t-blue-400 animate-spin shrink-0"></span><span>正在生成图片...</span></div>`;
+        slot.classList.remove('hidden');
+      } else {
+        slot.innerHTML = '';
+        slot.classList.add('hidden');
+      }
+    }
+
     function createOrUpdateItemDom(item, opts = {}) {
       const bulk = Boolean(opts.bulk);
       const fresh = Boolean(opts.fresh);
@@ -314,6 +344,7 @@
           node.className = 'rounded-2xl border border-border/80 bg-surface px-3.5 py-3 shadow-sm';
           const clockStr = formatClockTime(item.ts);
           node.innerHTML = `
+            <div class="asst-images hidden mb-2.5 flex flex-wrap gap-2"></div>
             <div class="md-body selectable-text"></div>
             <div class="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between gap-2 select-none">
               <span class="text-[10px] text-slate-500">${escapeHtml(clockStr)}</span>
@@ -325,11 +356,28 @@
             </div>`;
           container.appendChild(node);
         }
+        renderAssistantImagesSlot(node, item);
         const body = node.querySelector('.md-body');
-        if (bulk) {
-          renderMarkdownInto(body, item.text || '', { deferHighlight: true });
-        } else {
-          scheduleStreamingMarkdownRender(item, body);
+        const textTrimmed = String(item.text || '').trim();
+        const hasImgs = Array.isArray(item.images) && item.images.some((im) => im && im.url);
+        const isImgGen = item.kind === 'image_generation';
+        const hideBody =
+          (!textTrimmed && (isImgGen || hasImgs)) ||
+          (isImgGen && item.status === 'failed' && !hasImgs);
+        const copyBtn = node.querySelector('.btn-msg-copy');
+        const quoteBtn = node.querySelector('.btn-msg-quote');
+        if (copyBtn) copyBtn.classList.toggle('hidden', !textTrimmed);
+        if (quoteBtn) quoteBtn.classList.toggle('hidden', !textTrimmed);
+        if (body) {
+          body.classList.toggle('hidden', Boolean(hideBody));
+          if (hideBody) {
+            body.innerHTML = '';
+            if (body.dataset) body.dataset.renderedLen = '0';
+          } else if (bulk) {
+            renderMarkdownInto(body, item.text || '', { deferHighlight: true });
+          } else {
+            scheduleStreamingMarkdownRender(item, body);
+          }
         }
       } else if (item.type === 'thought') {
         let group = node ? node.closest('details.process-group') : null;
@@ -416,6 +464,8 @@
         } else {
           node.textContent = `错误: ${item.text || ''}`;
         }
+      } else if (item.type === 'handoff' && typeof renderHandoffCardDom === 'function') {
+        node = renderHandoffCardDom(node, item, container);
       }
 
       if (!bulk) {

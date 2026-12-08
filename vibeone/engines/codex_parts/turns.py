@@ -200,7 +200,7 @@ class CodexTurnsMixin:
 
             turn_new_items = rt.items[start_item_count:]
             has_assistant_reply = any(
-                it.get("type") == "assistant" and str(it.get("text") or "").strip()
+                it.get("type") == "assistant" and (str(it.get("text") or "").strip() or bool(it.get("images")))
                 for it in turn_new_items
             )
             if stop_reason == "end_turn" and not rt.cancel_requested and not has_assistant_reply and not was_slash_cmd:
@@ -308,9 +308,13 @@ class CodexTurnsMixin:
                     else:
                         last_asst = ""
                         for it in reversed(rt.items):
-                            if it.get("type") == "assistant" and str(it.get("text") or "").strip():
-                                last_asst = " ".join(str(it["text"]).split())[:110]
-                                break
+                            if it.get("type") == "assistant":
+                                if str(it.get("text") or "").strip():
+                                    last_asst = " ".join(str(it["text"]).split())[:110]
+                                    break
+                                if it.get("images"):
+                                    last_asst = "[已生成图片]"
+                                    break
                         push_title = f"任务已完成 · {label}"
                         push_body = last_asst or "回复已生成，点击查看"
                         push_tag = f"agy-done-{sid}"

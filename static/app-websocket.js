@@ -214,14 +214,15 @@
           VibeTelemetry.noteWsMessage();
         }
 
+        const forCurView = () => (typeof isWsEventForCurrentView === 'function' ? isWsEventForCurrentView(msg) : !(state.switchingToSessionId || state.switchingToProfile));
         if (msg.type === 'pong') {
           return;
         } else if (msg.type === 'snapshot') {
           const snapStarted = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const snap = msg.data || {};
-          if (state.switchingToSessionId && (!snap.session_id || snap.session_id === state.switchingToSessionId)) {
-            state.switchingToSessionId = '';
-          }
+          if (typeof isStaleSwitchSnapshot === 'function' && isStaleSwitchSnapshot(snap)) return;
+          state.switchingToSessionId = '';
+          state.switchingToProfile = '';
           const prevSid = state.currentSessionId;
           const prevProfile = state.currentProfile;
           applyStatus(snap);
@@ -239,22 +240,10 @@
             snap.session_id === prevSid &&
             (!snap.current_profile || snap.current_profile === prevProfile);
           const hasSwitchPlaceholder = Boolean(document.getElementById('session-switch-placeholder'));
-          const mergeSnapItem = (oi, ni) => {
-            if (!oi || !ni.detail_deferred || oi.detail_deferred) return ni;
-            if (ni.type === 'tool') return { ...oi, ...ni, args: oi.args, output: oi.output, detail_deferred: false };
-            if (ni.type === 'thought' && String(oi.text || '').startsWith(String(ni.text || ''))) {
-              return { ...oi, ...ni, text: oi.text, detail_deferred: false };
-            }
-            return ni;
-          };
-          const snapItemChanged = (oi, mi) => {
-            if (!oi) return true;
-            if (oi.type !== mi.type || String(oi.status || '') !== String(mi.status || '') || String(oi.title || '') !== String(mi.title || '') || String(oi.name || '') !== String(mi.name || '') || String(oi.kind || '') !== String(mi.kind || '')) return true;
-            if (Boolean(oi.detail_deferred) !== Boolean(mi.detail_deferred)) return true;
-            if (String(oi.text || '') !== String(mi.text || '') || String(oi.output || '') !== String(mi.output || '')) return true;
-            return oi.args !== mi.args && JSON.stringify(oi.args ?? null) !== JSON.stringify(mi.args ?? null);
-          };
-          let unchanged = sameSession && !hasSwitchPlaceholder && nextTotal === state.totalItems && state.items.length >= nextItems.length;
+          const tailMatches = nextItems.length
+            ? state.items.length >= nextItems.length && state.items[state.items.length - 1]?.id === nextItems[nextItems.length - 1]?.id
+            : state.items.length === 0;
+          let unchanged = sameSession && !hasSwitchPlaceholder && nextTotal === state.totalItems && tailMatches;
           if (unchanged) {
             for (const ni of nextItems) {
               const oi = state.itemsById.get(ni.id);
@@ -262,7 +251,7 @@
             }
           }
           if (!unchanged) {
-            const canMergeTail = sameSession && !hasSwitchPlaceholder && state.items.length > 0 && nextItems.length > 0 && state.itemsById.has(nextItems[0].id);
+            const canMergeTail = sameSession && !hasSwitchPlaceholder && canMergeSnapshotTail(state.items, state.itemsById, nextItems);
             if (canMergeTail) {
               state.totalItems = nextTotal;
               const idxById = new Map();
@@ -300,6 +289,7 @@
               renderAllItems(nextItems);
             }
           }
+          if (typeof syncEphemeralCardsForActiveSession === 'function') syncEphemeralCardsForActiveSession();
           state.pendingPermissions.clear();
           (snap.pending_permissions || []).forEach((p) => state.pendingPermissions.set(p.key, p));
           renderPermissions();
@@ -324,16 +314,19 @@
             handleOpenSessionDeepLink(targetSid, targetProfile);
           }
         } else if (msg.type === 'queue_update') {
+          if (!forCurView()) return;
           state.queuedPrompts = Array.isArray(msg.data) ? msg.data : [];
           renderQueueBar();
         } else if (msg.type === 'status') {
+          if (!forCurView()) return;
           applyStatus(msg.data);
         } else if (msg.type === 'sessions_changed') {
           loadSidebarSessions(state.sessionsLoaded === false && isSidebarSessionsVisible());
         } else if (msg.type === 'usage') {
+          if (!forCurView()) return;
           applyUsage(msg.data);
         } else if (msg.type === 'item_upsert') {
-          if (state.switchingToSessionId) return;
+          if (!forCurView()) return;
           const it = msg.data;
           const existed = state.itemsById.has(it.id);
           state.itemsById.set(it.id, it);
@@ -343,7 +336,7 @@
           }
           createOrUpdateItemDom(it);
         } else if (msg.type === 'text_delta') {
-          if (state.switchingToSessionId) return;
+          if (!forCurView()) return;
           const { item_id, delta } = msg.data;
           let it = state.itemsById.get(item_id);
           if (!it) {
@@ -356,7 +349,7 @@
           }
           createOrUpdateItemDom(it);
         } else if (msg.type === 'thought_delta') {
-          if (state.switchingToSessionId) return;
+          if (!forCurView()) return;
           const { item_id, delta } = msg.data;
           let it = state.itemsById.get(item_id);
           if (!it) {
@@ -369,13 +362,16 @@
           }
           createOrUpdateItemDom(it);
         } else if (msg.type === 'permission_request') {
+          if (!forCurView()) return;
           state.pendingPermissions.set(msg.data.key, msg.data);
           renderPermissions();
           scrollToBottom(true);
         } else if (msg.type === 'permission_resolved') {
+          if (!forCurView()) return;
           state.pendingPermissions.delete(msg.data.key);
           renderPermissions();
         } else if (msg.type === 'turn_end') {
+          if (!forCurView()) return;
           if (typeof finishStreamingMarkdownRenders === 'function') finishStreamingMarkdownRenders();
           else if (typeof flushStreamingMarkdownRenders === 'function') flushStreamingMarkdownRenders({ highlight: true });
           collapseCompletedProcessGroups();
@@ -390,7 +386,7 @@
         } else if (msg.type === 'btw_done') {
           finishBtwCard(msg.data?.btw_id, msg.data?.text || '', msg.data?.error || '');
         } else if (msg.type === 'toast') {
-          if (msg.data?.level === 'error') state.switchingToSessionId = '';
+          if (msg.data?.level === 'error') { state.switchingToSessionId = ''; state.switchingToProfile = ''; }
           showToast(msg.data?.message || '', msg.data?.level === 'error');
         }
       };
@@ -401,7 +397,7 @@
 
       ws.onclose = (ev) => {
         if (state.ws !== ws) return;
-        state.switchingToSessionId = '';
+        state.switchingToSessionId = ''; state.switchingToProfile = '';
         clearWsTimers();
         state.ws = null;
         els.connDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';

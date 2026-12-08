@@ -3,6 +3,7 @@
     // =========================================================================
     const VibeRelay = (() => {
       const CRED_STORAGE_KEY = 'vibeone_relay_cred_v1';
+      const CONNECT_TIMEOUT_MS = 10000;
       const RPC_TIMEOUT_MS = 30000;
       const CHUNK_BYTES = 48 * 1024;
 
@@ -121,6 +122,15 @@
         return pairWithCredentials({ relayUrl: base, deviceId: info.device_id, hostPubB64: info.host_pub_b64, pairCode });
       }
 
+      function rejectPendingRpcs(err) {
+        pendingRpc.forEach((entry) => {
+          clearTimeout(entry.timer);
+          entry.reject(err);
+        });
+        pendingRpc.clear();
+        pendingRpcChunks.clear();
+      }
+
       function disconnect() {
         wsReadyPromise = null;
         aesKey = null;
@@ -129,11 +139,7 @@
           try { ws.close(1000, 'relay_reset'); } catch (_) {}
           ws = null;
         }
-        pendingRpc.forEach((entry) => {
-          clearTimeout(entry.timer);
-          entry.reject(new Error('Relay disconnected'));
-        });
-        pendingRpc.clear();
+        rejectPendingRpcs(new Error('Relay disconnected'));
         virtualSockets.forEach((vs) => vs._emitClose(1006, 'relay_disconnected'));
         virtualSockets.clear();
       }
@@ -153,6 +159,18 @@
           ws = sock;
           let settled = false;
           let decryptQueue = Promise.resolve();
+          let connectTimer = null;
+          const clearConnectTimer = () => {
+            if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+          };
+          connectTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            clearConnectTimer();
+            if (ws === sock) { ws = null; aesKey = null; wsReadyPromise = null; hostOnline = false; }
+            try { sock.close(); } catch (_) {}
+            reject(new Error('Relay WebSocket connect timeout'));
+          }, CONNECT_TIMEOUT_MS);
 
           sock.onopen = () => {
             const hello = {
@@ -198,15 +216,12 @@
                     cred.hostPubB64,
                     cred.deviceId
                   );
-                  if (!settled) {
-                    settled = true;
-                    resolve();
-                  }
+                  clearConnectTimer();
+                  if (!settled) { settled = true; resolve(); }
                 } catch (err) {
-                  if (!settled) {
-                    settled = true;
-                    reject(err);
-                  }
+                  clearConnectTimer();
+                  if (ws === sock) wsReadyPromise = null;
+                  if (!settled) { settled = true; reject(err); }
                 }
               });
               return;
@@ -218,8 +233,7 @@
             }
             if (msg.type === 'client_rejected') {
               const rejErr = Object.assign(new Error('Relay client rejected by host'), { code: 'RELAY_CLIENT_REJECTED' });
-              pendingRpc.forEach((e) => { clearTimeout(e.timer); e.reject(rejErr); });
-              pendingRpc.clear();
+              rejectPendingRpcs(rejErr);
               virtualSockets.forEach((vs) => vs._emitClose(4003, 'client_rejected'));
               virtualSockets.clear();
               if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('vibeone:relay_rejected', { detail: msg }));
@@ -227,6 +241,7 @@
             }
             if (msg.type === 'host_offline') {
               hostOnline = false;
+              rejectPendingRpcs(new Error('Relay host offline'));
               virtualSockets.forEach((vs) => vs._emitClose(1006, 'host_offline'));
               virtualSockets.clear();
               return;
@@ -234,6 +249,7 @@
           };
 
           sock.onerror = () => {
+            clearConnectTimer();
             if (!settled) {
               settled = true;
               wsReadyPromise = null;
@@ -242,16 +258,13 @@
           };
 
           sock.onclose = () => {
-            if (ws === sock) {
-              ws = null;
-              aesKey = null;
-              wsReadyPromise = null;
-              hostOnline = false;
-            }
+            clearConnectTimer();
+            if (ws === sock) { ws = null; aesKey = null; wsReadyPromise = null; hostOnline = false; }
             if (!settled) {
               settled = true;
               reject(new Error('Relay WebSocket closed before ready'));
             }
+            rejectPendingRpcs(new Error('Relay disconnected'));
             virtualSockets.forEach((vs) => vs._emitClose(1006, 'relay_closed'));
             virtualSockets.clear();
           };
@@ -383,6 +396,7 @@
         }
 
         await ensureConnected(cfg);
+        if (!hostOnline) throw new Error('Relay host offline');
         let timer = null;
         const resPromise = new Promise((resolve, reject) => {
           timer = setTimeout(() => {

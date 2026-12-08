@@ -116,6 +116,10 @@ AGY_PROFILES_DIR = Path(
 CODEX_PROFILE_NAME = "codex"
 CODEX_PROFILES_DIR = REAL_HOME / ".config" / "codex" / "profiles"
 
+from .mcp_sync import (  # noqa: E402
+    sync_shared_agy_mcp_config,
+    sync_shared_codex_mcp_config,
+)
 from .profile_config import (  # noqa: E402
     _decode_jwt_payload,
     _detect_default_profile,

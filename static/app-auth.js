@@ -15,7 +15,12 @@
         await switchProfile(targetProfile);
       }
       if (targetSid && targetSid !== state.currentSessionId) {
-        sendWs({ type: 'switch_session', session_id: targetSid });
+        state.switchingToProfile = '';
+        state.switchingToSessionId = targetSid;
+        if (!sendWs({ type: 'switch_session', session_id: targetSid })) {
+          state.switchingToProfile = '';
+          state.switchingToSessionId = '';
+        }
       } else {
         requestSnapshotSync(true);
       }

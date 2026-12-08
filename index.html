@@ -14,11 +14,13 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
 
   <!-- Precompiled Tailwind CSS (local vendor) -->
+  <style>html,body{margin:0;padding:0;background:#0b0f17;color:#e5ecf6}</style>
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=__TAILWIND_CSS_V__" />
 
   <!-- marked.js, highlight.js, KaTeX & DOMPurify (local vendor, deferred) -->
-  <link rel="stylesheet" href="/vendor/github-dark.min.css" />
-  <link rel="stylesheet" href="/vendor/katex.min.css" />
+  <link rel="stylesheet" href="/vendor/github-dark.min.css" media="print" data-async-css="1" onload="this.media='all'" />
+  <link rel="stylesheet" href="/vendor/katex.min.css" media="print" data-async-css="1" onload="this.media='all'" />
+  <noscript><link rel="stylesheet" href="/vendor/github-dark.min.css" /><link rel="stylesheet" href="/vendor/katex.min.css" /></noscript>
   <script defer src="/vendor/purify.min.js"></script>
   <script defer src="/vendor/marked.min.js"></script>
   <script defer src="/vendor/highlight.min.js"></script>
@@ -290,6 +292,16 @@
 
         <div class="flex items-center gap-1.5 shrink-0">
           <button
+            id="btn-header-handoff"
+            type="button"
+            class="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-slate-800 active:scale-95 text-xs font-medium text-slate-200 flex items-center gap-1"
+            title="将当前会话交接到其他账号或引擎"
+          >
+            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>
+            <span class="hidden sm:inline">交接</span>
+          </button>
+
+          <button
             id="btn-diff"
             type="button"
             class="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-slate-800 active:scale-95 text-xs font-medium text-slate-200 flex items-center gap-1"
@@ -461,6 +473,7 @@
   </div>
 
   <!-- INCLUDE:modals-workspace.html -->
+  <!-- INCLUDE:modals-handoff.html -->
   <!-- INCLUDE:modals-settings.html -->
   <!-- INCLUDE:modals-qr-scanner.html -->
 

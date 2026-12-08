@@ -243,9 +243,12 @@
     // Also intercept clicks on any markdown <img> inside assistant messages
     els.chatList.addEventListener('click', (e) => {
       const img = e.target.closest('.md-body img');
-      if (img && img.src) {
-        e.preventDefault();
-        openImageModal([img.src], 0);
+      if (img) {
+        const src = img.dataset.relayOrigSrc || img.getAttribute('src') || img.src;
+        if (src) {
+          e.preventDefault();
+          openImageModal([src], 0);
+        }
       }
     });
 

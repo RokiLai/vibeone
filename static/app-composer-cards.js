@@ -3,6 +3,7 @@
     // =========================================================================
     const LOCAL_SLASH_COMMANDS = [
       { name: 'btw', description: '临时旁白提问（不打断主任务、不入主上下文，看完可关闭）', kind: 'local', instant: false },
+      { name: 'handoff', description: '将当前会话交接到其他 AGY / Codex 账号继续', kind: 'local', instant: true },
       { name: 'usage', description: '查看当前会话上下文用量、模型、模式与目录信息', kind: 'local', instant: true },
       { name: 'quota', description: '查看账号各模型分组的剩余配额与重置时间', kind: 'local', instant: true },
       { name: 'model', description: '打开两级模型与思考档位选择器', kind: 'local', instant: true },
@@ -69,10 +70,81 @@
       return result;
     }
 
+    const EPHEMERAL_CARDS_MAX = 24;
+    const ephemeralCards = new Map();
+    const btwCards = new Map();
+
+    function _getActiveCardSessionKey() {
+      const sid = String((typeof state !== 'undefined' && state.currentSessionId) || '').trim();
+      if (!sid) return '';
+      const prof = String((typeof state !== 'undefined' && state.currentProfile) || '').trim();
+      return `${prof}::${sid}`;
+    }
+
+    function _pruneEphemeralCards() {
+      if (ephemeralCards.size <= EPHEMERAL_CARDS_MAX) return;
+      for (const [id, entry] of ephemeralCards) {
+        if (ephemeralCards.size <= EPHEMERAL_CARDS_MAX) break;
+        if (entry.kind === 'btw' && !entry.done && !entry.closed) continue;
+        ephemeralCards.delete(id);
+        if (entry.kind === 'btw') btwCards.delete(id);
+        if (entry.card && entry.card.parentNode) entry.card.remove();
+      }
+    }
+
+    function _syncEmptyStateForCurrentChat() {
+      if (!els.emptyState || !els.emptyState.classList) return;
+      const hasItems = Boolean(state.items && state.items.length > 0);
+      const hasPlaceholder = Boolean(typeof document !== 'undefined' && document.getElementById && document.getElementById('session-switch-placeholder'));
+      const hasEphemeral = Boolean(els.chatList && els.chatList.querySelector && els.chatList.querySelector('[data-ephemeral-card], [data-btw-id]'));
+      els.emptyState.classList.toggle('hidden', hasItems || hasPlaceholder || hasEphemeral);
+    }
+
+    function detachEphemeralCardsFromChatList() {
+      if (!els.chatList || !els.chatList.querySelectorAll) return;
+      els.chatList.querySelectorAll('[data-ephemeral-card], [data-btw-id], [data-local-card-id]').forEach((el) => el.remove());
+    }
+
+    function syncEphemeralCardsForActiveSession() {
+      const activeKey = _getActiveCardSessionKey();
+      if (els.chatList && els.chatList.querySelectorAll) {
+        els.chatList.querySelectorAll('[data-ephemeral-card], [data-btw-id], [data-local-card-id]').forEach((el) => {
+          const k = el.dataset ? (el.dataset.sessionKey || '') : '';
+          if (!activeKey || k !== activeKey) el.remove();
+        });
+      }
+      if (typeof document !== 'undefined' && document.getElementById && document.getElementById('session-switch-placeholder')) {
+        return;
+      }
+      if (activeKey && els.chatList) {
+        for (const entry of ephemeralCards.values()) {
+          if (!entry || entry.closed || entry.sessionKey !== activeKey) continue;
+          if (entry.kind === 'btw' && entry.needsRender) {
+            entry.needsRender = false;
+            if (entry.errorMsg) {
+              entry.bodyEl.innerHTML = `<div class="text-xs text-rose-300">${escapeHtml(entry.errorMsg)}</div>`;
+            } else if (entry.text) {
+              renderMarkdownInto(entry.bodyEl, entry.text, entry.done ? { deferHighlight: true } : { skipHighlight: true });
+            } else if (entry.done) {
+              entry.bodyEl.innerHTML = '<div class="text-xs text-slate-400">(无回复内容)</div>';
+            }
+          }
+          if (entry.card && entry.card.parentNode !== els.chatList) {
+            els.chatList.appendChild(entry.card);
+          }
+        }
+      }
+      _syncEmptyStateForCurrentChat();
+    }
+
     function appendLocalInfoCard(title, bodyHtml, options = {}) {
       els.emptyState.classList.add('hidden');
+      const cardId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const sessionKey = _getActiveCardSessionKey();
       const card = document.createElement('div');
-      card.dataset.itemId = `sys_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      card.dataset.localCardId = cardId;
+      card.dataset.ephemeralCard = 'local';
+      card.dataset.sessionKey = sessionKey;
       card.className = 'rounded-2xl border border-blue-500/35 bg-surface/95 px-4 py-3 shadow-sm space-y-2 selectable-text';
       card.innerHTML = `
         <div class="flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
@@ -110,6 +182,8 @@
       };
 
       applyState(bodyHtml, options);
+      ephemeralCards.set(cardId, { id: cardId, kind: 'local', sessionKey, card, closed: false });
+      _pruneEphemeralCards();
       els.chatList.appendChild(card);
       state.autoScroll = true;
       scrollToBottom(true);
@@ -121,17 +195,18 @@
         statusEl,
         setContent(nextHtml, nextOpts = {}) {
           applyState(nextHtml, nextOpts);
-          if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
+          if (card.isConnected && typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
         },
       };
     }
 
-    const btwCards = new Map();
-
     function createBtwCard(btwId, question) {
       els.emptyState.classList.add('hidden');
+      const sessionKey = _getActiveCardSessionKey();
       const card = document.createElement('div');
       card.dataset.btwId = btwId;
+      card.dataset.ephemeralCard = 'btw';
+      card.dataset.sessionKey = sessionKey;
       card.className = 'rounded-2xl border border-amber-500/35 bg-surface/95 px-4 py-3 shadow-sm space-y-2 selectable-text';
       card.innerHTML = `
         <div class="flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
@@ -151,21 +226,38 @@
         </div>
       `;
       const entry = {
+        id: btwId,
+        kind: 'btw',
+        sessionKey,
         card,
         dotEl: card.querySelector('.btw-dot'),
         statusEl: card.querySelector('.btw-status'),
         bodyEl: card.querySelector('.btw-body'),
         text: '',
+        errorMsg: '',
         done: false,
+        closed: false,
+        needsRender: false,
+        rafId: null,
       };
       card.querySelector('.btw-close').addEventListener('click', () => {
+        entry.closed = true;
+        if (entry.rafId) {
+          if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(entry.rafId);
+          else clearTimeout(entry.rafId);
+          entry.rafId = null;
+        }
         if (!entry.done) {
           sendWs({ type: 'btw_cancel', btw_id: btwId });
         }
         btwCards.delete(btwId);
+        ephemeralCards.delete(btwId);
         card.remove();
+        _syncEmptyStateForCurrentChat();
       });
       btwCards.set(btwId, entry);
+      ephemeralCards.set(btwId, entry);
+      _pruneEphemeralCards();
       els.chatList.appendChild(card);
       state.autoScroll = true;
       scrollToBottom(true);
@@ -174,17 +266,31 @@
     function updateBtwCardDelta(btwId, delta) {
       if (!btwId || !delta) return;
       const entry = btwCards.get(btwId);
-      if (!entry || !entry.card.isConnected) {
+      if (!entry || entry.closed) {
         btwCards.delete(btwId);
+        ephemeralCards.delete(btwId);
         return;
       }
       entry.text += delta;
       entry.statusEl.textContent = '回答中...';
+      if (!entry.card.isConnected) {
+        if (entry.rafId) {
+          if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(entry.rafId);
+          else clearTimeout(entry.rafId);
+          entry.rafId = null;
+        }
+        entry.needsRender = true;
+        return;
+      }
       if (!entry.rafId) {
         const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
         entry.rafId = schedule(() => {
           entry.rafId = null;
-          if (!entry.card.isConnected || entry.done) return;
+          if (entry.closed || entry.done) return;
+          if (!entry.card.isConnected) {
+            entry.needsRender = true;
+            return;
+          }
           renderMarkdownInto(entry.bodyEl, entry.text, { skipHighlight: true });
           if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
         });
@@ -194,8 +300,9 @@
     function finishBtwCard(btwId, finalText, errorMsg) {
       if (!btwId) return;
       const entry = btwCards.get(btwId);
-      if (!entry || !entry.card.isConnected) {
+      if (!entry || entry.closed) {
         btwCards.delete(btwId);
+        ephemeralCards.delete(btwId);
         return;
       }
       entry.done = true;
@@ -206,23 +313,35 @@
       }
       entry.dotEl.classList.remove('animate-pulse');
       if (errorMsg) {
+        entry.errorMsg = errorMsg;
         entry.dotEl.classList.remove('bg-amber-400');
         entry.dotEl.classList.add('bg-rose-400');
         entry.statusEl.textContent = '回答失败';
         entry.statusEl.className = 'btw-status text-[10px] text-rose-300 truncate';
-        entry.bodyEl.innerHTML = `<div class="text-xs text-rose-300">${escapeHtml(errorMsg)}</div>`;
+        if (entry.card.isConnected) {
+          entry.needsRender = false;
+          entry.bodyEl.innerHTML = `<div class="text-xs text-rose-300">${escapeHtml(errorMsg)}</div>`;
+        } else {
+          entry.needsRender = true;
+        }
       } else {
         const text = finalText || entry.text;
+        entry.text = text;
         entry.dotEl.classList.remove('bg-amber-400');
         entry.dotEl.classList.add('bg-emerald-400');
         entry.statusEl.textContent = '已完成 · 可随时关闭';
-        if (text) {
-          renderMarkdownInto(entry.bodyEl, text, { deferHighlight: true });
+        if (entry.card.isConnected) {
+          entry.needsRender = false;
+          if (text) {
+            renderMarkdownInto(entry.bodyEl, text, { deferHighlight: true });
+          } else {
+            entry.bodyEl.innerHTML = '<div class="text-xs text-slate-400">(无回复内容)</div>';
+          }
         } else {
-          entry.bodyEl.innerHTML = '<div class="text-xs text-slate-400">(无回复内容)</div>';
+          entry.needsRender = true;
         }
       }
-      if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
+      if (entry.card.isConnected && typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
     }
 
     async function showQuotaCard(refresh = true) {

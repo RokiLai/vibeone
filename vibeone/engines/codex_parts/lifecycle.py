@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import WebSocket
@@ -44,6 +45,40 @@ class CodexLifecycleMixin:
             t for t in self._thread_list_cache if str(t.get("id") or "").strip() != sid
         ]
 
+    def _mark_thread_cache_stale(self) -> None:
+        """Mark the thread list cache stale while retaining entries for SWR."""
+        self._thread_list_cache_time = 0.0
+
+    def _touch_thread_cache(
+        self,
+        sid: str,
+        *,
+        cwd: Optional[str] = None,
+        name: Optional[str] = None,
+        updated_at: Optional[float] = None,
+    ) -> None:
+        """Update an existing or cached thread entry in place and bubble it to the top."""
+        if self._thread_list_cache is None or not sid:
+            return
+        existing: Optional[Dict[str, Any]] = None
+        rest: List[Dict[str, Any]] = []
+        for t in self._thread_list_cache:
+            if existing is None and str(t.get("id") or "").strip() == sid:
+                existing = dict(t)
+            else:
+                rest.append(t)
+        entry = existing if existing is not None else {"id": sid}
+        if cwd:
+            entry["cwd"] = cwd
+        if name and name not in ("新会话", "Agy Remote", "VibeOne", "Codex"):
+            entry["name"] = name
+        elif "name" not in entry and name:
+            entry["name"] = name
+        if updated_at is not None:
+            entry["updatedAt"] = max(float(entry.get("updatedAt") or 0.0), float(updated_at))
+        rest.insert(0, entry)
+        self._thread_list_cache = rest
+
     async def _spawn_and_initialize(self) -> None:
         if self.proc or self._stdout_task or self._stderr_task:
             await self._stop_unlocked()
@@ -80,7 +115,7 @@ class CodexLifecycleMixin:
             stderr=asyncio.subprocess.PIPE,
             cwd=self.workdir,
             env=env,
-            limit=16 * 1024 * 1024,
+            limit=64 * 1024 * 1024,
         )
         self._recent_stderr.clear()
         self.proc = proc
@@ -182,6 +217,7 @@ class CodexLifecycleMixin:
             self.connected = True
             self.last_error = None
             await self.broadcast_status()
+            self._schedule_thread_list_bg_refresh(ensure_started=False, broadcast_on_change=True)
         except BaseException:
             await self._stop_unlocked()
             raise
@@ -382,7 +418,17 @@ class CodexLifecycleMixin:
             self._set_profile_workdir(self.workdir)
             self.store.set_meta("session_title", fork_title)
             self.store.upsert_session(new_sid, self.workdir, fork_title, touch=True, profile=self.current_profile)
-            self._invalidate_thread_cache()
+            now_ts = time.time()
+            self._upsert_thread_cache(
+                {
+                    "id": new_sid,
+                    "cwd": self.workdir,
+                    "name": fork_title,
+                    "createdAt": thread_obj.get("createdAt") or now_ts,
+                    "updatedAt": thread_obj.get("updatedAt") or now_ts,
+                }
+            )
+            self._mark_thread_cache_stale()
             if copied_items:
                 self.store.replace_session_items(new_sid, copied_items)
             self._save_usage(new_sid, new_rt.usage)

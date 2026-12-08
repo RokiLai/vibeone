@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .mcp_sync import sync_shared_agy_mcp_config, sync_shared_codex_mcp_config
+
 
 def _cfg():
     from . import config
@@ -147,6 +149,7 @@ def ensure_codex_home(profile: Optional[str] = None) -> Path:
                 dst_skills.symlink_to(src_skills)
             except OSError:
                 pass
+        sync_shared_codex_mcp_config(home, cfg.REAL_HOME, cfg.CODEX_PROFILES_DIR)
     return home
 
 
@@ -313,6 +316,7 @@ def ensure_profile_home(profile: str) -> Path:
                 except OSError:
                     pass
         _sync_shared_agy_skills_config(home)
+        sync_shared_agy_mcp_config(home, cfg.REAL_HOME, cfg.AGY_PROFILES_DIR)
     return home
 
 

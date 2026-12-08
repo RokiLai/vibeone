@@ -4,8 +4,11 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..handoff import execute_session_handoff, preview_session_handoff
 from ..schemas import (
     ArchiveSessionsRequest,
+    HandoffPreviewRequest,
+    HandoffSessionRequest,
     ModeRequest,
     ModelRequest,
     NewSessionRequest,
@@ -248,6 +251,41 @@ def build_sessions_router(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @router.post("/api/session/handoff/preview")
+    async def preview_handoff_api(
+        body: HandoffPreviewRequest,
+        _token: str = Depends(require_http_auth),
+    ):
+        try:
+            return await preview_session_handoff(
+                get_manager(),
+                source_profile=body.source_profile,
+                source_session_id=body.source_session_id,
+                note=body.note,
+                max_chars=body.max_chars,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @router.post("/api/session/handoff")
+    async def handoff_session_api(
+        body: HandoffSessionRequest,
+        _token: str = Depends(require_http_auth),
+    ):
+        try:
+            return await execute_session_handoff(
+                get_manager(),
+                source_profile=body.source_profile,
+                source_session_id=body.source_session_id,
+                target_profile=body.target_profile,
+                note=body.note,
+                context_override=body.context_override,
+                max_chars=body.max_chars,
+                archive_source=body.archive_source,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     return router, {
         "get_sessions": get_sessions,
         "search_sessions_api": search_sessions_api,
@@ -263,4 +301,6 @@ def build_sessions_router(
         "reset_session": reset_session,
         "change_mode": change_mode,
         "change_model": change_model,
+        "preview_handoff_api": preview_handoff_api,
+        "handoff_session_api": handoff_session_api,
     }

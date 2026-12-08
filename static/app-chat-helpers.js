@@ -357,3 +357,115 @@
       node.dataset.bodyLazy = '0';
     }
 
+    function decorateMarkdownImages(container) {
+      if (!container || typeof container.querySelectorAll !== 'function') return;
+      container.querySelectorAll('img[src]').forEach((img) => {
+        const rawSrc = (img.getAttribute('src') || '').trim();
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.classList.add('max-w-full', 'max-h-[420px]', 'rounded-xl', 'border', 'border-border/70', 'object-contain', 'cursor-zoom-in', 'my-2');
+        if (!rawSrc || rawSrc.startsWith('#') || rawSrc.startsWith('//') || /^(https?|data|blob):/i.test(rawSrc)) {
+          return;
+        }
+        if (/^\/(?:api\/fs\/file\/raw|uploads|static|vendor|icon|favicon|apple-touch-icon)(?:[/?#]|$)/i.test(rawSrc)) {
+          return;
+        }
+        const parsed = typeof parseLocalFileHref === 'function' ? parseLocalFileHref(rawSrc) : null;
+        if (!parsed || !parsed.path) return;
+        let effectiveWorkdir = typeof state !== 'undefined' ? state.currentWorkdir : '';
+        if (
+          typeof els !== 'undefined' &&
+          els.filePreviewContent &&
+          els.filePreviewContent.contains(container) &&
+          typeof filePreviewState !== 'undefined' &&
+          filePreviewState.data &&
+          filePreviewState.data.path &&
+          !parsed.path.startsWith('/') &&
+          !parsed.path.startsWith('~')
+        ) {
+          const curPath = String(filePreviewState.data.path);
+          const slashIdx = curPath.lastIndexOf('/');
+          if (slashIdx > 0) effectiveWorkdir = curPath.slice(0, slashIdx);
+        }
+        const qs = new URLSearchParams({ path: parsed.path });
+        if (effectiveWorkdir) qs.set('workdir', effectiveWorkdir);
+        if (typeof state !== 'undefined') {
+          if (state.currentProfile) qs.set('profile', state.currentProfile);
+          if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
+        }
+        img.setAttribute('src', `/api/fs/file/raw?${qs.toString()}`);
+      });
+    }
+
+    function mergeSnapItem(oi, ni) {
+      if (!oi || !ni.detail_deferred || oi.detail_deferred) return ni;
+      if (ni.type === 'tool') return { ...oi, ...ni, args: oi.args, output: oi.output, detail_deferred: false };
+      if (ni.type === 'thought' && String(oi.text || '').startsWith(String(ni.text || ''))) {
+        return { ...oi, ...ni, text: oi.text, detail_deferred: false };
+      }
+      return ni;
+    }
+
+    function snapItemChanged(oi, mi) {
+      if (!oi) return true;
+      if (
+        oi.type !== mi.type ||
+        String(oi.status || '') !== String(mi.status || '') ||
+        String(oi.title || '') !== String(mi.title || '') ||
+        String(oi.name || '') !== String(mi.name || '') ||
+        String(oi.kind || '') !== String(mi.kind || '')
+      ) return true;
+      if (Boolean(oi.detail_deferred) !== Boolean(mi.detail_deferred)) return true;
+      if (String(oi.text || '') !== String(mi.text || '') || String(oi.output || '') !== String(mi.output || '')) return true;
+      if (oi.images !== mi.images && JSON.stringify(oi.images ?? null) !== JSON.stringify(mi.images ?? null)) return true;
+      return oi.args !== mi.args && JSON.stringify(oi.args ?? null) !== JSON.stringify(mi.args ?? null);
+    }
+
+    function canMergeSnapshotTail(stateItems, stateItemsById, nextItems) {
+      if (!Array.isArray(stateItems) || !stateItems.length) return false;
+      if (!Array.isArray(nextItems) || !nextItems.length) return false;
+      if (!stateItemsById || !stateItemsById.has(nextItems[0].id)) return false;
+      const indexById = new Map();
+      for (let i = 0; i < stateItems.length; i += 1) indexById.set(stateItems[i].id, i);
+      let lastPos = -1;
+      let seenNew = false;
+      for (let i = 0; i < nextItems.length; i += 1) {
+        const ni = nextItems[i];
+        if (!ni || !ni.id) return false;
+        const pos = indexById.get(ni.id);
+        if (pos === undefined) {
+          seenNew = true;
+        } else {
+          if (seenNew || pos <= lastPos) return false;
+          if (lastPos >= 0 && pos !== lastPos + 1) return false;
+          lastPos = pos;
+        }
+      }
+      return lastPos === stateItems.length - 1;
+    }
+
+    function isStaleSwitchSnapshot(snap) {
+      if (!snap || typeof snap !== 'object') return false;
+      if (state.switchingToProfile && snap.current_profile && snap.current_profile !== state.switchingToProfile) {
+        return true;
+      }
+      if (state.switchingToSessionId && snap.session_id && snap.session_id !== state.switchingToSessionId) {
+        return true;
+      }
+      return false;
+    }
+
+    function isWsEventForCurrentView(msg) {
+      if (!msg || typeof msg !== 'object') return false;
+      if (state.switchingToSessionId || state.switchingToProfile) return false;
+      const msgProfile = String(msg.profile || (msg.data && msg.data.current_profile) || '').trim();
+      if (msgProfile && state.currentProfile && msgProfile !== state.currentProfile) {
+        return false;
+      }
+      const msgSid = String(msg.session_id || (msg.data && msg.data.session_id) || '').trim();
+      if (msgSid && state.currentSessionId && msgSid !== state.currentSessionId) {
+        return false;
+      }
+      return true;
+    }
+

@@ -82,20 +82,27 @@ def build_ws_router(
                 target_profile = str(msg.get("profile") or "").strip()
                 target_sid = str(msg.get("session_id") or "").strip() or None
                 if target_profile:
+                    prev_prof_view, prev_sid_view = manager.get_client_view(ws)
+                    manager.set_client_view(ws, target_profile, None)
                     try:
-                        target_mgr, _ = await manager.ensure_profile_ready(target_profile)
-                        if target_sid:
-                            try:
-                                target_sid = await target_mgr.switch_session(
-                                    target_sid,
-                                    broadcast_all=False,
-                                    current_sid=None,
-                                    exclude_ws=ws,
-                                )
-                            except Exception:
+                        try:
+                            target_mgr, _ = await manager.ensure_profile_ready(target_profile)
+                            if target_sid:
+                                try:
+                                    target_sid = await target_mgr.switch_session(
+                                        target_sid,
+                                        broadcast_all=False,
+                                        current_sid=None,
+                                        exclude_ws=ws,
+                                    )
+                                except Exception:
+                                    target_sid = target_mgr.session_id
+                            else:
                                 target_sid = target_mgr.session_id
-                        else:
-                            target_sid = target_mgr.session_id
+                        except Exception:
+                            if not ws_closed and expected_view_seq == view_seq:
+                                manager.set_client_view(ws, prev_prof_view, prev_sid_view)
+                            raise
                         if ws_closed or expected_view_seq != view_seq:
                             return
                         manager.set_client_view(ws, target_mgr.current_profile, target_sid)

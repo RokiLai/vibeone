@@ -99,7 +99,7 @@ def build_static_assets_router(
 
     @router.get("/", response_class=HTMLResponse)
     async def serve_index():
-        return HTMLResponse(content=render_index_html())
+        return HTMLResponse(content=render_index_html(), headers={"Cache-Control": "no-cache"})
 
     @router.get("/sw.js")
     async def serve_service_worker():

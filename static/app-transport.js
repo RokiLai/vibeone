@@ -5,6 +5,7 @@
       const STORAGE_KEY = 'vibeone_transport_v1';
       const IDB_NAME = 'vibeone_kv_v1';
       const IDB_STORE = 'kv';
+      const IDB_TIMEOUT_MS = 1500;
       const DEFAULT_CONFIG = Object.freeze({
         mode: 'direct',
         baseUrl: '',
@@ -20,16 +21,27 @@
         if (idbPromise) return idbPromise;
         if (typeof indexedDB === 'undefined') return Promise.resolve(null);
         idbPromise = new Promise((resolve) => {
+          let settled = false;
+          let timer = null;
+          const finish = (db) => {
+            if (settled) return;
+            settled = true;
+            if (timer) { clearTimeout(timer); timer = null; }
+            if (!db) idbPromise = null;
+            resolve(db || null);
+          };
+          timer = setTimeout(() => finish(null), IDB_TIMEOUT_MS);
           try {
             const req = indexedDB.open(IDB_NAME, 1);
             req.onupgradeneeded = () => {
               const db = req.result;
               if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
             };
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => resolve(null);
+            req.onsuccess = () => finish(req.result);
+            req.onerror = () => finish(null);
+            req.onblocked = () => finish(null);
           } catch (_) {
-            resolve(null);
+            finish(null);
           }
         });
         return idbPromise;
@@ -39,13 +51,23 @@
         const db = await openKvDb();
         if (!db) return null;
         return new Promise((resolve) => {
+          let settled = false;
+          let timer = null;
+          const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            if (timer) { clearTimeout(timer); timer = null; }
+            resolve(val ?? null);
+          };
+          timer = setTimeout(() => finish(null), IDB_TIMEOUT_MS);
           try {
             const tx = db.transaction(IDB_STORE, 'readonly');
             const req = tx.objectStore(IDB_STORE).get(key);
-            req.onsuccess = () => resolve(req.result ?? null);
-            req.onerror = () => resolve(null);
+            req.onsuccess = () => finish(req.result);
+            req.onerror = () => finish(null);
+            tx.onabort = () => finish(null);
           } catch (_) {
-            resolve(null);
+            finish(null);
           }
         });
       }

@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...handoff import consume_pending_handoff_for_prompt
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -214,6 +215,7 @@ class ACPTurnsMixin:
             title=self.session_title if is_focused else None,
         )
         img_list = list(images or [])
+        engine_text, updated_handoff = consume_pending_handoff_for_prompt(self, sid, clean_text)
         user_item = {
             "id": f"user_{uuid.uuid4().hex[:12]}",
             "type": "user",
@@ -233,12 +235,14 @@ class ACPTurnsMixin:
         rt.cancel_requested = False
         rt.active_assistant_id = None
         rt.active_thought_id = None
+        if updated_handoff is not None:
+            await self.broadcast({"type": "item_upsert", "data": updated_handoff}, sid=sid)
         await self.broadcast({"type": "item_upsert", "data": user_item}, sid=sid)
         await self.broadcast_status()
         await self.broadcast({"type": "sessions_changed"})
 
         # Run prompt in a background asyncio task tied to `sid` so WS disconnect OR switching sessions never cancels it!
-        rt.prompt_task = asyncio.create_task(self._run_prompt_turn(sid, clean_text, img_list))
+        rt.prompt_task = asyncio.create_task(self._run_prompt_turn(sid, engine_text, img_list))
 
     async def send_prompt(
         self,

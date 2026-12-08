@@ -489,5 +489,9 @@ window.__VIBEONE_ZH_TO_EN = {
         '生成绑定链接失败': 'Failed to generate bind link',
         '登录会话已失效（服务可能已重启），请点击重试重新发起登录。': 'Sign-in session expired (server may have restarted). Click Retry to start again.',
         '获取登录状态连续失败，请点击重试重新发起登录。': 'Failed to check sign-in status repeatedly. Click Retry to start again.',
+        '正在生成图片...': 'Generating image...',
+        '图片生成失败': 'Image generation failed',
+        '生成的图片': 'Generated image',
+        '[已生成图片]': '[Generated image]',
       };
 

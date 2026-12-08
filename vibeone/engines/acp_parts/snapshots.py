@@ -374,7 +374,17 @@ class ACPSnapshotsMixin:
             recipients = self._clients_for_profile()
         if not recipients:
             return
-        payload = json.dumps(event, ensure_ascii=False)
+        wire_event = event
+        if isinstance(event, dict) and (sid is not None or self.current_profile):
+            needs_prof = bool(self.current_profile) and "profile" not in event
+            needs_sid = bool(sid) and "session_id" not in event
+            if needs_prof or needs_sid:
+                wire_event = dict(event)
+                if needs_prof:
+                    wire_event["profile"] = self.current_profile
+                if needs_sid:
+                    wire_event["session_id"] = sid
+        payload = json.dumps(wire_event, ensure_ascii=False)
         any_enqueued = False
         for ws in recipients:
             if self.enqueue_client_payload(ws, payload):

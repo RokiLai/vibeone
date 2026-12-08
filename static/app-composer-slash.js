@@ -22,6 +22,11 @@
         return true;
       }
 
+      if (cmd === 'handoff') {
+        if (typeof openHandoffModal === 'function') openHandoffModal(arg);
+        return true;
+      }
+
       if (cmd === 'quota') {
         showQuotaCard(true);
         return true;

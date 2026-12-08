@@ -180,7 +180,7 @@
       if (typeof resetTurnSpacer === 'function') resetTurnSpacer();
     }
     function _clearChatListNodes() {
-      els.chatList.querySelectorAll('[data-item-id], details.process-group, #load-older-bar, #session-switch-placeholder').forEach((el) => el.remove());
+      els.chatList.querySelectorAll('[data-item-id], [data-ephemeral-card], [data-btw-id], details.process-group, #load-older-bar, #session-switch-placeholder').forEach((el) => el.remove());
     }
 
     function restoreCachedSessionView(profile, sessionId) {
@@ -203,6 +203,7 @@
       state.hasMoreItems = entry.hasMoreItems;
       state.loadingOlderItems = false;
       els.chatList.appendChild(entry.fragment);
+      if (typeof syncEphemeralCardsForActiveSession === 'function') syncEphemeralCardsForActiveSession();
       if (typeof enqueueCodeHighlight === 'function') {
         els.chatList.querySelectorAll('pre code:not([data-hljs-done="1"])').forEach((el) => enqueueCodeHighlight(el));
       }
@@ -247,6 +248,7 @@
 
       if (!state.items.length) {
         els.emptyState.classList.remove('hidden');
+        if (typeof syncEphemeralCardsForActiveSession === 'function') syncEphemeralCardsForActiveSession();
         els.chatScroll.scrollTop = 0;
         state.lastScrollTop = 0;
         return;
@@ -278,6 +280,7 @@
       });
 
       els.chatList.appendChild(frag);
+      if (typeof syncEphemeralCardsForActiveSession === 'function') syncEphemeralCardsForActiveSession();
       const pinBottom = () => {
         if (typeof scrollToBottom === 'function') scrollToBottom(true);
         else els.chatScroll.scrollTop = Math.max(0, (els.chatScroll.scrollHeight || 0) - (els.chatScroll.clientHeight || 0));

@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...handoff import strip_handoff_wrapper
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -36,8 +37,91 @@ class ACPHistoryMixin:
             name = str(item.get("name") or "").strip()
             title = str(item.get("title") or "").strip()
             return ("tool", f"{name}:{title}")
+        if item.get("kind") == "image_generation":
+            return ("image_generation", str(item.get("id") or ""))
         text = " ".join(str(item.get("text") or "").split())
         return (kind, text)
+
+    @staticmethod
+    def _is_backfillable_media_item(item: Dict[str, Any]) -> bool:
+        return item.get("kind") == "image_generation" or (
+            item.get("type") == "assistant" and bool(item.get("images"))
+        )
+
+    @classmethod
+    def _merge_replayed_items(
+        cls, local_items: List[Dict[str, Any]], replayed_items: List[Dict[str, Any]]
+    ) -> Tuple[List[Dict[str, Any]], int, bool]:
+        """Losslessly merge replayed items with local history, backfilling missing media items."""
+        if not local_items:
+            return list(replayed_items), len(replayed_items), True
+        if not replayed_items:
+            return list(local_items), 0, False
+
+        local_keys = [cls._item_match_key(it) for it in local_items]
+        replay_keys = [cls._item_match_key(it) for it in replayed_items]
+        opcodes = difflib.SequenceMatcher(None, local_keys, replay_keys, autojunk=False).get_opcodes()
+        equal_blocks = [(i1, i2, j1, j2) for tag, i1, i2, j1, j2 in opcodes if tag == "equal"]
+        if not equal_blocks:
+            return list(local_items), 0, False
+
+        last_equal_replay_end = equal_blocks[-1][3]
+        seen_ids = {str(it.get("id") or "") for it in local_items if it.get("id")}
+        seen_tool_ids = {
+            str(it.get("toolCallId") or "")
+            for it in local_items
+            if it.get("type") == "tool" and it.get("toolCallId")
+        }
+
+        def _can_insert(cand: Dict[str, Any]) -> bool:
+            cid = str(cand.get("id") or "")
+            tc_id = str(cand.get("toolCallId") or "") if cand.get("type") == "tool" else ""
+            if (cid and cid in seen_ids) or (tc_id and tc_id in seen_tool_ids):
+                return False
+            if cid:
+                seen_ids.add(cid)
+            if tc_id:
+                seen_tool_ids.add(tc_id)
+            return True
+
+        merged: List[Dict[str, Any]] = []
+        change_count = 0
+        needs_full_replace = False
+
+        for tag, i1, i2, j1, j2 in opcodes:
+            if tag == "equal":
+                for li, rj in zip(local_items[i1:i2], replayed_items[j1:j2]):
+                    item_copy = dict(li)
+                    if li.get("type") == "user" and not li.get("images") and rj.get("images"):
+                        item_copy["images"] = list(rj["images"])
+                        change_count += 1
+                        needs_full_replace = True
+                    elif li.get("type") == "assistant" and not li.get("images") and rj.get("images"):
+                        item_copy["images"] = list(rj["images"])
+                        if rj.get("kind"):
+                            item_copy["kind"] = rj["kind"]
+                        if rj.get("status"):
+                            item_copy["status"] = rj["status"]
+                        change_count += 1
+                        needs_full_replace = True
+                    merged.append(item_copy)
+            elif tag == "delete":
+                merged.extend(dict(li) for li in local_items[i1:i2])
+            elif tag in ("replace", "insert"):
+                if tag == "replace":
+                    merged.extend(dict(li) for li in local_items[i1:i2])
+                is_tail = j1 >= last_equal_replay_end
+                for rj in replayed_items[j1:j2]:
+                    if not is_tail and not cls._is_backfillable_media_item(rj):
+                        continue
+                    if not _can_insert(rj):
+                        continue
+                    merged.append(dict(rj))
+                    change_count += 1
+                    if not is_tail:
+                        needs_full_replace = True
+
+        return merged, change_count, needs_full_replace
 
     @classmethod
     def _extract_new_replayed_tail(
@@ -84,17 +168,19 @@ class ACPHistoryMixin:
         rt = self._get_or_create_runtime(session_id)
         local_items = self.store.load_items(session_id)
         if replayed_items:
+            for rit in replayed_items:
+                if isinstance(rit, dict) and rit.get("type") == "user" and isinstance(rit.get("text"), str):
+                    rit["text"] = strip_handoff_wrapper(rit["text"])
             if not local_items:
                 rt.items = list(replayed_items)
                 rt.items_by_id = {it["id"]: it for it in rt.items}
                 self.store.replace_session_items(session_id, rt.items)
                 return len(rt.items)
 
-            # Lossless suffix merge: keep all local SQLite items (including web-sent user
-            # messages & uploaded image previews) untouched, and append only newer tail items
-            # added externally (e.g. via local `agy` CLI).
-            new_tail = self._extract_new_replayed_tail(local_items, replayed_items)
-            if not new_tail:
+            # Lossless merge: preserve all local SQLite items & uploaded image previews,
+            # backfill missing mid-history media items, and append newer external tail items.
+            merged, changed, needs_replace = self._merge_replayed_items(local_items, replayed_items)
+            if not changed:
                 rt.items = local_items
                 rt.items_by_id = {it["id"]: it for it in rt.items}
                 return 0
@@ -104,25 +190,29 @@ class ACPHistoryMixin:
                 default=0.0,
             )
             now = time.time()
-            merged = list(local_items)
-            for idx, item in enumerate(new_tail):
-                item_copy = dict(item)
-                ts_val = float(item_copy.get("ts") or now)
-                if ts_val <= base_ts:
-                    ts_val = base_ts + 0.001 * (idx + 1)
-                item_copy["ts"] = ts_val
-                merged.append(item_copy)
-                self.store.upsert_item(session_id, item_copy)
-
-            rt.items = merged
-            rt.items_by_id = {it["id"]: it for it in rt.items}
+            local_count = len(local_items)
+            if needs_replace:
+                rt.items = merged
+                rt.items_by_id = {it["id"]: it for it in rt.items}
+                self.store.replace_session_items(session_id, rt.items)
+            else:
+                tail_start = local_count
+                for idx, item_copy in enumerate(merged[tail_start:]):
+                    ts_val = float(item_copy.get("ts") or now)
+                    if ts_val <= base_ts:
+                        ts_val = base_ts + 0.001 * (idx + 1)
+                    item_copy["ts"] = ts_val
+                    self.store.upsert_item(session_id, item_copy)
+                rt.items = merged
+                rt.items_by_id = {it["id"]: it for it in rt.items}
             logger.info(
-                "Merged %d new replayed item(s) into session %s (total=%d)",
-                len(new_tail),
+                "Merged %d replayed item change(s) into session %s (replace=%s, total=%d)",
+                changed,
                 session_id,
+                needs_replace,
                 len(rt.items),
             )
-            return len(new_tail)
+            return changed
         else:
             rt.items = local_items
             rt.items_by_id = {it["id"]: it for it in rt.items}

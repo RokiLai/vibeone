@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...handoff import delete_pending_handoff
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -138,6 +139,7 @@ class ACPSessionOpsMixin:
             self._unmark_session_empty(sid)
             self._delete_saved_usage(sid)
             self._delete_saved_queue(sid)
+            delete_pending_handoff(self.store, sid)
             self._unarchive_sessions({sid})
             self._add_hidden_sessions({sid})
             self.store.delete_session(sid)
