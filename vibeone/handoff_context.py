@@ -106,7 +106,7 @@ def group_items_into_turns(items: List[Dict[str, Any]]) -> Tuple[List[List[Dict[
         if not isinstance(it, dict):
             continue
         itype = str(it.get("type") or "").strip()
-        if itype not in ("user", "assistant", "tool", "handoff"):
+        if itype not in ("user", "assistant", "tool", "handoff", "error"):
             continue
         if itype == "user":
             text = str(it.get("text") or "").strip()
@@ -130,6 +130,12 @@ def group_items_into_turns(items: List[Dict[str, Any]]) -> Tuple[List[List[Dict[
                 continue
             current.append(it)
             kept_count += 1
+        elif itype == "error":
+            text = str(it.get("text") or "").strip()
+            if not text or not current:
+                continue
+            current.append(it)
+            kept_count += 1
         elif itype == "handoff":
             text = str(it.get("text") or "").strip()
             if not text:
@@ -145,42 +151,141 @@ def group_items_into_turns(items: List[Dict[str, Any]]) -> Tuple[List[List[Dict[
     return turns, kept_count
 
 
-def _format_turn_verbatim(turn: List[Dict[str, Any]], *, per_msg_limit: int = 2600) -> Tuple[str, bool]:
+_NOTABLE_TOOL_STATUSES = {"failed", "error", "in_progress", "running", "pending"}
+
+
+def _analyze_turn_outcome(turn: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Extract final assistant outcome vs. interrupted progress, tools, and errors in a turn."""
+    last_asst_idx = -1
+    last_tool_idx = -1
+    last_error_idx = -1
+    tools: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+
+    for idx, it in enumerate(turn):
+        itype = it.get("type")
+        if itype == "assistant":
+            last_asst_idx = idx
+        elif itype == "tool":
+            last_tool_idx = idx
+            tools.append(it)
+        elif itype == "error":
+            last_error_idx = idx
+            errors.append(it)
+
+    cutoff_idx = max(last_tool_idx, last_error_idx)
+    has_final_reply = last_asst_idx >= 0 and last_asst_idx > cutoff_idx
+    asst_pool = [
+        it
+        for idx, it in enumerate(turn)
+        if it.get("type") == "assistant" and (not has_final_reply or idx > cutoff_idx)
+    ]
+
+    final_text = ""
+    img_count = 0
+    for it in asst_pool:
+        txt = str(it.get("text") or "").strip()
+        if txt:
+            final_text = txt
+        img_count += len(it.get("images") or [])
+
+    return {
+        "has_final_reply": has_final_reply,
+        "final_text": final_text,
+        "img_count": img_count,
+        "tools": tools,
+        "errors": errors,
+    }
+
+
+def _format_turn_verbatim(
+    turn: List[Dict[str, Any]],
+    *,
+    per_msg_limit: int = 2600,
+    is_last_turn: bool = False,
+) -> Tuple[str, bool]:
     lines: List[str] = []
     truncated = False
-    for it in turn:
-        itype = it.get("type")
-        if itype == "user":
-            raw_text = strip_handoff_wrapper(str(it.get("text") or ""))
-            clipped, was_cut = _clip_head_tail(raw_text, per_msg_limit)
-            truncated = truncated or was_cut
-            imgs = it.get("images") or []
-            img_tag = f" [附带 {len(imgs)} 张图片]" if imgs else ""
-            body = clipped or "(图片消息)"
-            lines.append(f"**用户**{img_tag}：\n{body}")
-        elif itype == "assistant":
-            clipped, was_cut = _clip_head_tail(str(it.get("text") or ""), per_msg_limit)
-            truncated = truncated or was_cut
-            imgs = it.get("images") or []
-            img_tag = f" [生成 {len(imgs)} 张图片]" if imgs else ""
-            body = clipped or "(已生成图片)"
-            lines.append(f"**助手**{img_tag}：\n{body}")
-        elif itype == "tool":
-            status = str(it.get("status") or "completed").strip()
-            label = str(it.get("title") or it.get("name") or "tool").strip()
-            lines.append(f"- [工具:{status}] {_one_line(label, 140)}")
-        elif itype == "handoff":
+
+    if turn and all(it.get("type") == "handoff" for it in turn):
+        for it in turn:
             src_p = str(it.get("source_profile") or "").strip() or "prev"
             brief, was_cut = _clip_head_tail(str(it.get("text") or ""), min(900, per_msg_limit))
             truncated = truncated or was_cut
             lines.append(f"**前序交接（来自 {src_p}）**：\n{brief}")
+        return "\n\n".join(lines), truncated
+
+    for it in turn:
+        if it.get("type") != "user":
+            continue
+        raw_text = strip_handoff_wrapper(str(it.get("text") or ""))
+        clipped, was_cut = _clip_head_tail(raw_text, per_msg_limit)
+        truncated = truncated or was_cut
+        imgs = it.get("images") or []
+        img_tag = f" [附带 {len(imgs)} 张图片]" if imgs else ""
+        body = clipped or "(图片消息)"
+        lines.append(f"**用户**{img_tag}：\n{body}")
+
+    outcome = _analyze_turn_outcome(turn)
+    final_text = outcome["final_text"]
+    img_count = outcome["img_count"]
+    img_tag = f" [生成 {img_count} 张图片]" if img_count else ""
+
+    if outcome["has_final_reply"]:
+        if final_text:
+            clipped, was_cut = _clip_head_tail(final_text, per_msg_limit)
+            truncated = truncated or was_cut
+            lines.append(f"**助手**{img_tag}：\n{clipped}")
+        elif img_count > 0:
+            lines.append(f"**助手**{img_tag}：\n(已生成图片)")
+        return "\n\n".join(lines), truncated
+
+    if is_last_turn:
+        if final_text or img_count > 0:
+            clipped = ""
+            if final_text:
+                clipped, was_cut = _clip_head_tail(final_text, min(1200, per_msg_limit))
+                truncated = truncated or was_cut
+            body = clipped or "(已生成图片)"
+            lines.append(f"**助手（中途进度，未生成最终回复）**{img_tag}：\n{body}")
+
+        tools = outcome["tools"]
+        errors = outcome["errors"]
+        notable = [
+            it
+            for it in tools
+            if str(it.get("status") or "").strip().lower() in _NOTABLE_TOOL_STATUSES
+        ]
+        fallback_tools = notable[-3:] if notable else tools[-3:]
+        last_err_text = _one_line(str(errors[-1].get("text") or ""), 300) if errors else ""
+
+        if fallback_tools or last_err_text:
+            note_lines = ["> 注：上一轮未生成最终回复（已中断/未完成），断点参考："]
+            for tl in fallback_tools:
+                status = str(tl.get("status") or "completed").strip()
+                label = str(tl.get("title") or tl.get("name") or "tool").strip()
+                note_lines.append(f"- [工具:{status}] {_one_line(label, 140)}")
+            if last_err_text:
+                note_lines.append(f"- [中断原因] {last_err_text}")
+            lines.append("\n".join(note_lines))
+        elif not final_text and img_count == 0:
+            lines.append("> 注：上一轮尚未生成回复。")
+    else:
+        if final_text or img_count > 0:
+            clipped = ""
+            if final_text:
+                clipped, was_cut = _clip_head_tail(final_text, min(600, per_msg_limit))
+                truncated = truncated or was_cut
+            body = clipped or "(已生成图片)"
+            lines.append(f"**助手（中途进度）**{img_tag}：\n{body}")
+        else:
+            lines.append("*(该轮未生成最终回复)*")
+
     return "\n\n".join(lines), truncated
 
 
 def _summarize_turn_brief(turn_idx: int, turn: List[Dict[str, Any]]) -> str:
     user_parts: List[str] = []
-    asst_parts: List[str] = []
-    tool_count = 0
     handoff_parts: List[str] = []
     for it in turn:
         itype = it.get("type")
@@ -190,25 +295,26 @@ def _summarize_turn_brief(turn_idx: int, turn: List[Dict[str, Any]]) -> str:
                 user_parts.append(_one_line(txt, 110))
             elif it.get("images"):
                 user_parts.append("[图片]")
-        elif itype == "assistant":
-            txt = str(it.get("text") or "").strip()
-            if txt:
-                asst_parts.append(_one_line(txt, 130))
-        elif itype == "tool":
-            tool_count += 1
         elif itype == "handoff":
             src_p = str(it.get("source_profile") or "").strip() or "prev"
             handoff_parts.append(f"来自 {src_p} 的前序交接")
 
-    if handoff_parts and not user_parts and not asst_parts:
+    outcome = _analyze_turn_outcome(turn)
+    asst_brief = ""
+    if outcome["final_text"]:
+        asst_brief = _one_line(outcome["final_text"], 130)
+    elif outcome["img_count"] > 0:
+        asst_brief = "[生成图片]"
+
+    if handoff_parts and not user_parts and not asst_brief:
         return f"- 第 {turn_idx} 轮：{'；'.join(handoff_parts)}"
     parts = [f"- 第 {turn_idx} 轮："]
     if user_parts:
         parts.append(f"用户「{' / '.join(user_parts)}」")
-    if asst_parts:
-        parts.append(f"→ 助手「{' / '.join(asst_parts)}」")
-    if tool_count > 0:
-        parts.append(f"（含 {tool_count} 次工具调用）")
+    if asst_brief:
+        parts.append(f"→ 助手「{asst_brief}」")
+    elif not handoff_parts:
+        parts.append("→ (未生成最终回复)")
     return "".join(parts)
 
 
@@ -255,7 +361,9 @@ def build_handoff_context(
     truncated = False
 
     for idx in range(len(turns) - 1, -1, -1):
-        formatted, turn_cut = _format_turn_verbatim(turns[idx])
+        formatted, turn_cut = _format_turn_verbatim(
+            turns[idx], is_last_turn=(idx == len(turns) - 1)
+        )
         cost = len(formatted) + (8 if recent_blocks_rev else 0)
         if not recent_blocks_rev and cost > recent_budget:
             clipped, forced_cut = _clip_head_tail(formatted, max(240, remaining - 40))

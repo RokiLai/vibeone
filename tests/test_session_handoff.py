@@ -134,12 +134,110 @@ class HandoffUnitTest(unittest.TestCase):
         self.assertEqual(res["turn_count"], 3)
         self.assertNotIn("internal scratchpad", md)
         self.assertNotIn("HUGE OUTPUT", md)
+        self.assertNotIn("Read auth.py", md)
+        self.assertNotIn("工具调用", md)
         self.assertIn("当前分支：`dev`", md)
         self.assertIn("Continue with Codex for verification", md)
         self.assertIn("Latest request: fix lint", md)
         self.assertIn("Lint fixed in server.py", md)
         self.assertIn("### 早期对话概要", md)
         self.assertTrue(res["truncated"])
+
+    def test_completed_turns_keep_only_final_reply_and_drop_tools_and_commentary(self) -> None:
+        items = [
+            {"id": "u1", "type": "user", "text": "查一下接口超时原因"},
+            {"id": "th1", "type": "thought", "text": "hidden thinking step"},
+            {"id": "a1_mid1", "type": "assistant", "text": "我先检查一下网关配置。"},
+            {"id": "tl1", "type": "tool", "name": "read_file", "title": "Read gateway.py", "status": "completed"},
+            {"id": "a1_mid2", "type": "assistant", "text": "正在进一步比对超时阈值。"},
+            {"id": "tl2", "type": "tool", "name": "grep", "title": "Search timeout", "status": "completed"},
+            {"id": "a1_marker", "type": "assistant", "text": '::browser-complete{title="Checked"}'},
+            {"id": "a1_final", "type": "assistant", "text": "已确认是 upstream_timeout 设成了 2s。"},
+            {"id": "u2", "type": "user", "text": "画个架构图并说明"},
+            {"id": "tl3", "type": "tool", "name": "script", "title": "Run render.py", "status": "completed"},
+            {"id": "a2_img", "type": "assistant", "kind": "image_generation", "text": "", "images": [{"url": "/uploads/arch.png"}]},
+            {"id": "a2_final", "type": "assistant", "text": "架构图已生成，包含网关和重试队列。"},
+        ]
+        md = build_handoff_context(
+            items,
+            source_profile="codex",
+            source_session_id="sess_clean_1",
+            source_title="Timeout Check",
+            workdir="/tmp/proj",
+            git_context="",
+        )["summary_markdown"]
+        self.assertIn("查一下接口超时原因", md)
+        self.assertIn("已确认是 upstream_timeout 设成了 2s。", md)
+        self.assertIn("画个架构图并说明", md)
+        self.assertIn("[生成 1 张图片]", md)
+        self.assertIn("架构图已生成，包含网关和重试队列。", md)
+        for noise in ("hidden thinking step", "我先检查一下网关配置", "正在进一步比对超时阈值", "::browser-complete", "Read gateway.py", "Run render.py", "[工具:"):
+            self.assertNotIn(noise, md)
+
+    def test_interrupted_last_turn_includes_concise_breakpoint_fallback(self) -> None:
+        items_a = [
+            {"id": "u1", "type": "user", "text": "第一轮任务"},
+            {"id": "tl_old", "type": "tool", "name": "bash", "title": "Run old_tool", "status": "completed"},
+            {"id": "a1", "type": "assistant", "text": "第一轮已完成"},
+            {"id": "u2", "type": "user", "text": "继续修单测"},
+            {"id": "a2_prog", "type": "assistant", "text": "正在跑鉴权单测"},
+            {"id": "tl_ok", "type": "tool", "name": "bash", "title": "pytest ok_part", "status": "completed"},
+            {"id": "tl_fail", "type": "tool", "name": "bash", "title": "pytest auth_test", "status": "failed"},
+            {"id": "er2", "type": "error", "text": "401 Unauthorized"},
+        ]
+        md_a = build_handoff_context(
+            items_a, source_profile="agy1", source_session_id="s_err", source_title="Retry", workdir="/tmp/proj", git_context=""
+        )["summary_markdown"]
+        self.assertNotIn("old_tool", md_a)
+        self.assertIn("正在跑鉴权单测", md_a)
+        self.assertIn("未生成最终回复", md_a)
+        self.assertIn("[工具:failed] pytest auth_test", md_a)
+        self.assertIn("[中断原因] 401 Unauthorized", md_a)
+        self.assertNotIn("pytest ok_part", md_a)
+
+        items_b = [{"id": "u1", "type": "user", "text": "跑全量排查"}] + [
+            {"id": f"tl{i}", "type": "tool", "name": "bash", "title": f"t{i}", "status": "completed"}
+            for i in range(1, 6)
+        ] + [{"id": "e1", "type": "error", "kind": "early_stop", "text": "模型上游响应异常中止"}]
+        md_b = build_handoff_context(
+            items_b, source_profile="agy1", source_session_id="s_es", source_title="EarlyStop", workdir="/tmp/proj", git_context=""
+        )["summary_markdown"]
+        for kept in ("t3", "t4", "t5", "模型上游响应异常中止"):
+            self.assertIn(kept, md_b)
+        self.assertNotIn("t1", md_b)
+        self.assertNotIn("t2", md_b)
+
+        items_c = [
+            {"id": "u1", "type": "user", "text": "先看下日志"},
+            {"id": "tl_early", "type": "tool", "name": "bash", "title": "tail_early_log", "status": "failed"},
+            {"id": "e_early", "type": "error", "text": "transient error"},
+            {"id": "u2", "type": "user", "text": "忽略上次错误继续"},
+            {"id": "a2", "type": "assistant", "text": "已恢复并完成"},
+        ]
+        md_c = build_handoff_context(
+            items_c, source_profile="agy1", source_session_id="s_rec", source_title="Recovered", workdir="/tmp/proj", git_context=""
+        )["summary_markdown"]
+        self.assertNotIn("tail_early_log", md_c)
+        self.assertNotIn("transient error", md_c)
+        self.assertIn("该轮未生成最终回复", md_c)
+        self.assertIn("已恢复并完成", md_c)
+
+    def test_earlier_turn_summary_uses_final_reply_without_tool_counts(self) -> None:
+        items = [
+            {"id": "u1", "type": "user", "text": "分析首轮问题"},
+            {"id": "a1_mid", "type": "assistant", "text": "中间播报：先看看日志"},
+            {"id": "tl1", "type": "tool", "name": "bash", "title": "cat app.log", "status": "completed"},
+            {"id": "a1_fin", "type": "assistant", "text": "首轮最终结论：数据库连接池耗尽"},
+            {"id": "u2", "type": "user", "text": "第二轮详细方案 " + ("x" * 900)},
+            {"id": "a2", "type": "assistant", "text": "第二轮完整答复 " + ("y" * 900)},
+        ]
+        md = build_handoff_context(
+            items, source_profile="agy1", source_session_id="s_sum", source_title="Brief", workdir="/tmp/proj", max_chars=1600, git_context=""
+        )["summary_markdown"]
+        self.assertIn("### 早期对话概要", md)
+        self.assertIn("首轮最终结论：数据库连接池耗尽", md)
+        self.assertNotIn("中间播报", md)
+        self.assertNotIn("工具调用", md)
 
     def test_wrap_and_strip_handoff_for_normal_slash_and_control_prompts(self) -> None:
         entry = {
