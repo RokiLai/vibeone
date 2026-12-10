@@ -2,6 +2,7 @@
     // Event Bindings: Mode, Model, Directory Picker, Diff, Logout
     // =========================================================================
     els.modeSelect.addEventListener('change', (e) => {
+      if (typeof syncModeSelectStyle === 'function') syncModeSelectStyle();
       sendWs({ type: 'set_mode', mode_id: e.target.value });
     });
 

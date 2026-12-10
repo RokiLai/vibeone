@@ -195,11 +195,15 @@ class ACPLifecycleMixin:
         target = rt or self._active_runtime()
         modes = res.get("modes") or {}
         if modes:
-            if target:
-                target.current_mode = modes.get("currentModeId", target.current_mode)
-            else:
-                self._fallback_mode = modes.get("currentModeId", self._fallback_mode)
-            self.available_modes = modes.get("availableModes", self.available_modes)
+            raw_mode = str(modes.get("currentModeId") or "").strip()
+            if raw_mode:
+                if target:
+                    target.acp_mode = raw_mode
+                    target.current_mode = raw_mode
+                else:
+                    self._fallback_mode = raw_mode
+            if modes.get("availableModes"):
+                self.available_modes = self._merge_available_modes(modes.get("availableModes"))
         models = res.get("models") or {}
         if models:
             if target:
@@ -229,33 +233,6 @@ class ACPLifecycleMixin:
             raw = {}
         raw[self.current_profile] = list(models)
         self.store.set_meta("profile_models_cache", raw)
-
-    def _resolve_default_mode_id(self) -> str:
-        want = config.VIBEONE_DEFAULT_MODE.lower()
-        for m in self.available_modes:
-            mid = str(m.get("id") or "").strip()
-            name = str(m.get("name") or "").strip()
-            if mid.lower() == want or name.lower() == want:
-                return mid or config.VIBEONE_DEFAULT_MODE
-        return config.VIBEONE_DEFAULT_MODE
-
-    async def _apply_default_mode(self, rt: Optional[SessionRuntime] = None) -> None:
-        target = rt or self._active_runtime()
-        if not target or not target.session_id:
-            return
-        target_mode = self._resolve_default_mode_id()
-        if not target_mode or target.current_mode == target_mode:
-            return
-        try:
-            await self._send_request(
-                "session/set_mode",
-                {"sessionId": target.session_id, "modeId": target_mode},
-                timeout=10.0,
-            )
-            target.current_mode = target_mode
-            logger.info("Applied default ACP mode: %s (session=%s)", target_mode, target.session_id)
-        except Exception as exc:
-            logger.warning("Could not apply default mode %s: %s", target_mode, exc)
 
     async def _apply_preferred_model(self, rt: Optional[SessionRuntime] = None) -> None:
         target = rt or self._active_runtime()
@@ -440,9 +417,11 @@ class ACPLifecycleMixin:
                 self._fallback_permissions = {}
                 self.available_commands = []
                 self.available_models = []
+                self._native_available_modes = []
                 self.last_error = None
 
                 self.current_profile = profile
+                self._fallback_mode = self._get_preferred_agy_mode()
                 self.store.set_meta("active_profile", profile)
                 saved_workdir = self._get_profile_workdir()
                 if saved_workdir and os.path.isdir(saved_workdir):
@@ -464,6 +443,7 @@ class ACPLifecycleMixin:
                         prev_profile,
                     )
                     self.current_profile = prev_profile
+                    self._fallback_mode = self._get_preferred_agy_mode()
                     self.store.set_meta("active_profile", prev_profile)
                     self.workdir = prev_workdir
                     if prev_profile != profile:

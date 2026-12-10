@@ -201,6 +201,17 @@
       els.modelModal.classList.add('hidden');
     }
 
+    function syncModeSelectStyle() {
+      if (!els.modeSelect) return;
+      const isFull = els.modeSelect.value === 'full-access';
+      els.modeSelect.classList.toggle('border-amber-500/45', isFull);
+      els.modeSelect.classList.toggle('bg-amber-500/10', isFull);
+      els.modeSelect.classList.toggle('text-amber-300', isFull);
+      els.modeSelect.classList.toggle('border-border/80', !isFull);
+      els.modeSelect.classList.toggle('bg-bg', !isFull);
+      els.modeSelect.classList.toggle('text-slate-300', !isFull);
+    }
+
     function applyStatus(s) {
       if (!s) return;
       const prevSid = state.currentSessionId;
@@ -295,6 +306,7 @@
           .join('');
         els.modeSelect.value = s.current_mode || prev || 'auto';
       }
+      syncModeSelectStyle();
 
       // Keep sidebar active indicator / titles fresh
       if (

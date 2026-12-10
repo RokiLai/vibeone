@@ -111,6 +111,7 @@ class SessionRuntime:
         self.pending_permissions: Dict[str, Dict[str, Any]] = {}
         self.usage: Dict[str, Any] = {"used": 0, "size": 0}
         self.current_mode: str = config.VIBEONE_DEFAULT_MODE
+        self.acp_mode: str = ""
         self.current_model: str = ""
         self.loaded_in_acp: bool = False
         self.queued_prompts: List[Dict[str, Any]] = []

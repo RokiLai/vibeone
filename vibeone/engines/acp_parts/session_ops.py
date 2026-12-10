@@ -20,6 +20,7 @@ from fastapi import WebSocket
 from ... import config, quota
 from ...handoff import delete_pending_handoff
 from ..base import SessionRuntime
+from .modes import AGY_FULL_ACCESS_MODE_ID
 
 logger = config.logger
 
@@ -411,21 +412,52 @@ class ACPSessionOpsMixin:
             return loaded_sid
 
     async def set_mode(self, mode_id: str, sid: Optional[str] = None) -> None:
+        mid = str(mode_id or "").strip()
+        if not mid:
+            raise ValueError("模式 ID 不能为空")
+        if self._is_full_access_mode(mid):
+            mid = AGY_FULL_ACCESS_MODE_ID
         await self.start()
         target_sid = sid or self.session_id
         if not target_sid:
             return
+        avail_ids = {
+            str(m.get("id") or "").strip()
+            for m in self.available_modes
+            if isinstance(m, dict) and str(m.get("id") or "").strip()
+        }
+        if avail_ids and mid not in (avail_ids | {AGY_FULL_ACCESS_MODE_ID}):
+            raise ValueError(f"不支持的模式: {mid}")
         await self._ensure_session_loaded(target_sid, restore_mode=False)
-        await self._send_request(
-            "session/set_mode",
-            {"sessionId": target_sid, "modeId": mode_id},
-            timeout=10.0,
-        )
         rt = self._runtimes.get(target_sid)
-        if rt:
-            rt.current_mode = mode_id
+        wire_mode = self._resolve_acp_wire_mode_id(mid)
+        if self._is_full_access_mode(mid):
+            if rt:
+                rt.current_mode = mid
+            else:
+                self._fallback_mode = mid
+            self._set_preferred_agy_mode(mid)
+            await self._auto_approve_pending_permissions(target_sid)
+            if wire_mode and (not rt or rt.acp_mode != wire_mode):
+                await self._send_request(
+                    "session/set_mode",
+                    {"sessionId": target_sid, "modeId": wire_mode},
+                    timeout=10.0,
+                )
+                if rt:
+                    rt.acp_mode = wire_mode
         else:
-            self.current_mode = mode_id
+            await self._send_request(
+                "session/set_mode",
+                {"sessionId": target_sid, "modeId": wire_mode},
+                timeout=10.0,
+            )
+            if rt:
+                rt.current_mode = mid
+                rt.acp_mode = wire_mode
+            else:
+                self._fallback_mode = mid
+            self._set_preferred_agy_mode(mid)
         await self.broadcast_status()
 
     async def set_model(self, model_id: str, sid: Optional[str] = None) -> None:

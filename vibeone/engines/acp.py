@@ -5,6 +5,7 @@ import asyncio
 from .. import config
 from .acp_parts.history import ACPHistoryMixin
 from .acp_parts.lifecycle import ACPLifecycleMixin
+from .acp_parts.modes import ACPModesMixin
 from .acp_parts.notifications import ACPNotificationsMixin
 from .acp_parts.recovery import ACPRecoveryMixin
 from .acp_parts.rpc import ACPRpcMixin
@@ -25,6 +26,7 @@ __all__ = [
 
 class AgyACPManager(
     ACPLifecycleMixin,
+    ACPModesMixin,
     ACPRecoveryMixin,
     ACPHistoryMixin,
     ACPVisibilityMixin,

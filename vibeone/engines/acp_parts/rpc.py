@@ -203,6 +203,8 @@ class ACPRpcMixin:
                 {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
                 {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
             ]
+            if await self._try_auto_approve_permission(req_id, sid, tool_call, options):
+                return
             perm_record = {
                 "key": key,
                 "request_id": req_id,
@@ -452,8 +454,7 @@ class ACPRpcMixin:
 
         elif kind == "current_mode_update":
             mode_id = update.get("currentModeId") or update.get("modeId")
-            if mode_id and rt:
-                rt.current_mode = mode_id
+            if self._handle_server_mode_update(rt, mode_id):
                 await self.broadcast_status()
 
         elif kind == "current_model_update":
@@ -474,8 +475,7 @@ class ACPRpcMixin:
                     continue
                 opt_id = opt.get("id")
                 val = opt.get("currentValue")
-                if opt_id == "mode" and val and val != rt.current_mode:
-                    rt.current_mode = str(val)
+                if opt_id == "mode" and val and self._handle_server_mode_update(rt, str(val)):
                     changed = True
                 elif opt_id == "model" and val:
                     cfg_model = str(val)

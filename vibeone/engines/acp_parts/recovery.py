@@ -263,14 +263,9 @@ class ACPRecoveryMixin:
                 self._apply_session_meta(load_res, rt=rt)
                 if restore_mode:
                     target_mode = desired_mode or self._resolve_default_mode_id()
-                    if target_mode and rt.current_mode != target_mode:
+                    if target_mode:
                         try:
-                            await self._send_request(
-                                "session/set_mode",
-                                {"sessionId": clean_sid, "modeId": target_mode},
-                                timeout=10.0,
-                            )
-                            rt.current_mode = target_mode
+                            await self._restore_acp_mode(clean_sid, target_mode, rt=rt)
                         except Exception as exc:
                             logger.warning(
                                 "Could not restore ACP mode %s for %s: %s",

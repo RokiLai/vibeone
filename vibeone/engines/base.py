@@ -73,6 +73,7 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin):
         self.agent_info: Dict[str, Any] = {}
         self.supports_image_prompt: bool = True
         self.available_modes: List[Dict[str, Any]] = []
+        self._native_available_modes: List[Dict[str, Any]] = []
         self.available_models: List[Dict[str, Any]] = []
         self.available_commands: List[Dict[str, Any]] = []
         self.connected: bool = False
@@ -133,6 +134,8 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin):
 
         # Restore persisted workdir & history from previous session if any
         self._load_cached_profile_models()
+        if not config.is_codex_profile(self.current_profile) and hasattr(self, "_get_preferred_agy_mode"):
+            self._fallback_mode = self._get_preferred_agy_mode()
         self._fallback_model = self._get_preferred_model()
         self.default_workdir = self._canonical_workdir(workdir) or workdir
         self.workdir = self.default_workdir
@@ -146,6 +149,8 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin):
         if saved_sid:
             saved_title = self._resolve_stored_session_title(saved_sid, fallback="VibeOne")
             rt = self._get_or_create_runtime(saved_sid, workdir=self.workdir, title=saved_title)
+            if self._fallback_mode:
+                rt.current_mode = self._fallback_mode
             if not rt.current_model and self._fallback_model:
                 rt.current_model = self._fallback_model
             self._fallback_title = rt.title
@@ -258,6 +263,9 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin):
             )
             eff_title = title or (stored["title"] if stored else None) or "会话"
             rt = SessionRuntime(sid, eff_cwd or self.workdir, eff_title)
+            fallback_mode = getattr(self, "_fallback_mode", "")
+            if fallback_mode:
+                rt.current_mode = fallback_mode
             rt.items = self.store.load_items(sid)
             rt.items_by_id = {it["id"]: it for it in rt.items}
             rt.usage = self._get_saved_usage(sid)
