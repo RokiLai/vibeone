@@ -111,6 +111,28 @@
           </button>
         </div>
 
+        <!-- Muse Cloud Integration Entry (Relay mode only) -->
+        <div id="settings-muse-entry" class="hidden pt-3 border-t border-border/60 space-y-2">
+          <div>
+            <div class="text-xs font-medium text-slate-200">Muse 云端接入</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">自助生成专属接口与密钥，随时随地与 Muse 对话</div>
+          </div>
+          <button
+            id="btn-settings-muse"
+            type="button"
+            class="w-full px-3 py-2 rounded-xl border border-border bg-bg hover:bg-card active:scale-[0.99] text-slate-200 flex items-center justify-between gap-2 transition"
+          >
+            <span class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-fuchsia-400 shrink-0"></span>
+              <span class="truncate">Muse 远程连接</span>
+            </span>
+            <span class="flex items-center gap-1.5 shrink-0">
+              <span id="settings-muse-badge" class="px-2 py-0.5 rounded-full text-[10px] bg-slate-700/60 text-slate-300 border border-border">未开通</span>
+              <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+            </span>
+          </button>
+        </div>
+
         <!-- Account / Logout -->
         <div class="pt-3 border-t border-border/60 space-y-2">
           <div class="text-xs font-medium text-slate-200">账号</div>
@@ -208,6 +230,51 @@
             <div class="text-[10px] text-slate-500">设备 ID：<code id="relay-host-device-id" class="select-all">-</code></div>
             <div id="relay-clients-list" class="space-y-1.5"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- Settings Sub-view: Muse Cloud Integration -->
+      <div id="settings-muse-view" class="hidden flex-1 overflow-y-auto p-4 space-y-4 safe-bottom text-xs">
+        <div class="p-3 rounded-xl border border-border bg-bg space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-300 font-medium">连接状态</span>
+            <span id="muse-settings-status-pill" class="px-2 py-0.5 rounded-full text-[10px] bg-slate-700/60 text-slate-300 border border-border">检查中...</span>
+          </div>
+          <div id="muse-settings-activity" class="text-[11px] text-slate-400">开启后可生成个人专属 Base URL 和 API Key，不依赖电脑开机。</div>
+        </div>
+
+        <div id="muse-settings-url-box" class="hidden space-y-2">
+          <div class="text-xs font-medium text-slate-200">你的专属 Base URL</div>
+          <div id="muse-settings-url-text" class="px-3 py-2 rounded-xl border border-border bg-bg font-mono text-[11px] text-sky-300 break-all selectable-text"></div>
+          <button
+            id="btn-muse-copy-guide"
+            type="button"
+            class="w-full px-3 py-2 rounded-xl border border-blue-500/40 bg-blue-600/20 hover:bg-blue-600/30 active:scale-[0.99] text-blue-200 font-medium transition"
+          >复制接入信息发给 Muse（不含密钥）</button>
+        </div>
+
+        <div id="muse-settings-key-box" class="hidden p-3 rounded-xl border border-amber-500/40 bg-amber-950/25 space-y-2">
+          <div class="text-xs font-medium text-amber-200">新 API Key（仅显示本次）</div>
+          <div id="muse-settings-key-text" class="px-2.5 py-2 rounded-lg bg-bg/90 border border-amber-500/30 font-mono text-[11px] text-amber-100 break-all selectable-text"></div>
+          <div class="text-[11px] text-amber-200/80 leading-relaxed">请复制并填入 Muse 提供的安全页面，切勿直接粘贴在聊天窗口中。</div>
+          <button
+            id="btn-muse-copy-key"
+            type="button"
+            class="w-full px-3 py-2 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/40 text-amber-100 font-medium transition"
+          >复制 API Key</button>
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <button
+            id="btn-muse-rotate-key"
+            type="button"
+            class="w-full px-3 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] text-white font-medium transition disabled:opacity-50"
+          >开启并生成 API Key</button>
+          <button
+            id="btn-muse-disable"
+            type="button"
+            class="hidden w-full px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-950/30 hover:bg-rose-950/50 active:scale-[0.99] text-rose-300 transition disabled:opacity-50"
+          >停用 Muse 接入</button>
         </div>
       </div>
 

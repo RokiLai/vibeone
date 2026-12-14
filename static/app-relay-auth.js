@@ -138,7 +138,7 @@
           });
           const data = await verRes.json().catch(() => ({}));
           if (!verRes.ok) throw new Error(data.detail || 'Passkey 验证失败');
-
+          if (typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.handlePasskeyLoginResult(data, base)) return;
           if (data.select_required && Array.isArray(data.devices) && data.devices.length > 1) {
             showDevicePicker(base, data.selection_token, data.devices);
             return;

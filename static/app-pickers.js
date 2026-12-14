@@ -222,6 +222,9 @@
 
       state.isBusy = Boolean(s.is_busy);
       els.busyBadge.classList.toggle('hidden', !state.isBusy);
+      if (typeof renderTypingIndicator === 'function') {
+        renderTypingIndicator(state.isBusy ? (s.typing_text || '') : '');
+      }
       updateComposerActionButton();
       renderQueueBar();
 
@@ -230,11 +233,11 @@
       state.bgBusyCount = bgBusy;
       state.bgPermCount = bgPerm;
       if (bgPerm > 0) {
-        els.bgTasksBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35 shrink-0 inline-flex items-center gap-1 active:scale-95 transition';
-        els.bgTasksBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-soft-pulse"></span><span>后台待确认 ${bgPerm}</span>`;
+        els.bgTasksBadge.className = 'text-[10px] px-1.5 py-0 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35 shrink-0 inline-flex items-center gap-1 active:scale-95 transition';
+        els.bgTasksBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-soft-pulse"></span><span>待确认 ${bgPerm}</span>`;
       } else if (bgBusy > 0) {
-        els.bgTasksBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/35 shrink-0 inline-flex items-center gap-1 active:scale-95 transition';
-        els.bgTasksBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-soft-pulse"></span><span>后台 ${bgBusy} 运行中</span>`;
+        els.bgTasksBadge.className = 'text-[10px] px-1.5 py-0 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/35 shrink-0 inline-flex items-center gap-1 active:scale-95 transition';
+        els.bgTasksBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-soft-pulse"></span><span>后台 ${bgBusy}</span>`;
       } else {
         els.bgTasksBadge.className = 'hidden';
         els.bgTasksBadge.innerHTML = '';
@@ -264,15 +267,16 @@
       if (typeof s.session_id === 'string' && s.session_id) {
         if (state.currentSessionId && state.currentSessionId !== s.session_id) {
           clearQuotedReply();
+          if (typeof clearQueuedPrompts === 'function') clearQueuedPrompts();
         }
         state.currentSessionId = s.session_id;
       }
+      if (typeof s.general_workdir === 'string' && s.general_workdir) {
+        state.generalWorkdir = s.general_workdir;
+      }
       if (typeof s.workdir === 'string' && s.workdir) {
         state.currentWorkdir = s.workdir;
-        const dirName = basenamePath(s.workdir);
-        els.headerDirLabel.textContent = dirName;
-        els.headerDir.title = `当前目录: ${s.workdir}`;
-        $('btn-header-new').title = `在 ${dirName} 新建会话`;
+        applyHeaderWorkdirState(s.workdir, s.is_general_session);
       }
 
       if (s.last_error) {
@@ -292,6 +296,9 @@
         state.currentModel = s.current_model;
       }
 
+      const isMuseBackend = state.currentBackend === 'muse';
+      if (els.btnModel) els.btnModel.classList.toggle('hidden', isMuseBackend);
+      if (els.modeSelect) els.modeSelect.classList.toggle('hidden', isMuseBackend);
       const modelLabel = getModelLabel(state.currentModel);
       els.btnModelLabel.textContent = modelLabel || '选择模型';
 
@@ -341,7 +348,9 @@
     function openDirModal(initialPath = '') {
       closeSidebar();
       els.dirModal.classList.remove('hidden');
-      loadDirectory(initialPath || state.browsePath || state.currentWorkdir || '');
+      const preferred = initialPath && !isGeneralWorkdir(initialPath) ? initialPath : '';
+      const fallback = state.currentWorkdir && !isGeneralWorkdir(state.currentWorkdir) ? state.currentWorkdir : '';
+      loadDirectory(preferred || state.browsePath || fallback || '');
     }
 
     function closeDirModal() {
@@ -350,11 +359,16 @@
 
     let _newSessionReqAt = 0;
     function requestNewSession(targetPath) {
+      if (targetPath && isGeneralWorkdir(targetPath)) {
+        requestNewGeneralSession();
+        return;
+      }
       const now = Date.now();
       if (now - _newSessionReqAt < 600) return;
       _newSessionReqAt = now;
       const dirLabel = targetPath ? String(targetPath).split('/').filter(Boolean).pop() || targetPath : '';
       showToast(dirLabel ? `正在 ${dirLabel} 创建新会话...` : '正在创建新会话...');
+      if (typeof clearQueuedPrompts === 'function') clearQueuedPrompts();
       sendWs({ type: 'new_session', workdir: targetPath });
     }
 

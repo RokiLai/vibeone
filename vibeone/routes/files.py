@@ -198,6 +198,116 @@ def build_files_router(
             "entries": entries,
         }
 
+    @router.get("/api/fs/list")
+    async def list_directory_entries(
+        path: Optional[str] = None,
+        show_hidden: bool = False,
+        _token: str = Depends(require_http_auth),
+    ):
+        mgr = get_manager()
+        raw_target = (path or "").strip()
+        if not raw_target:
+            mgr_dir = (mgr.current_workdir or "").strip()
+            if mgr_dir and not config.is_general_workdir(mgr_dir):
+                raw_target = mgr_dir
+            else:
+                raw_target = os.path.expanduser("~")
+        target = os.path.abspath(os.path.expanduser(raw_target))
+        if not os.path.exists(target):
+            raise HTTPException(status_code=404, detail=f"目录不存在: {target}")
+        if not os.path.isdir(target):
+            raise HTTPException(status_code=400, detail=f"路径不是目录: {target}")
+
+        entries: List[Dict[str, Any]] = []
+        dir_count = 0
+        file_count = 0
+        try:
+            with os.scandir(target) as it:
+                for entry in it:
+                    name = entry.name
+                    if not show_hidden and name.startswith("."):
+                        continue
+                    full_path = os.path.join(target, name)
+                    is_symlink = False
+                    try:
+                        is_symlink = entry.is_symlink()
+                    except OSError:
+                        pass
+                    is_dir = False
+                    try:
+                        is_dir = entry.is_dir(follow_symlinks=True)
+                    except OSError:
+                        is_dir = False
+                    size = 0
+                    mtime = 0.0
+                    try:
+                        st = entry.stat(follow_symlinks=True)
+                        size = 0 if is_dir else int(st.st_size)
+                        mtime = float(st.st_mtime)
+                    except OSError:
+                        try:
+                            st = entry.stat(follow_symlinks=False)
+                            mtime = float(st.st_mtime)
+                        except OSError:
+                            pass
+                    if is_dir:
+                        dir_count += 1
+                        is_git = False
+                        try:
+                            is_git = os.path.exists(os.path.join(full_path, ".git"))
+                        except OSError:
+                            pass
+                        entries.append(
+                            {
+                                "name": name,
+                                "path": full_path,
+                                "kind": "dir",
+                                "size": 0,
+                                "mtime": mtime,
+                                "ext": "",
+                                "is_symlink": is_symlink,
+                                "is_git": is_git,
+                                "is_image": False,
+                            }
+                        )
+                    else:
+                        file_count += 1
+                        ext = Path(name).suffix.lower()
+                        entries.append(
+                            {
+                                "name": name,
+                                "path": full_path,
+                                "kind": "file",
+                                "size": size,
+                                "mtime": mtime,
+                                "ext": ext,
+                                "is_symlink": is_symlink,
+                                "is_git": False,
+                                "is_image": ext in _PREVIEW_IMAGE_EXTS,
+                            }
+                        )
+        except PermissionError:
+            raise HTTPException(status_code=403, detail=f"没有权限读取目录: {target}")
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"读取目录失败: {exc}")
+
+        entries.sort(key=lambda e: (0 if e["kind"] == "dir" else 1, e["name"].lower()))
+        parent = os.path.dirname(target)
+        parent_path = parent if parent and parent != target else None
+
+        return {
+            "current": target,
+            "current_name": Path(target).name or target,
+            "is_git": os.path.exists(os.path.join(target, ".git")),
+            "parent": parent_path,
+            "home": os.path.abspath(os.path.expanduser("~")),
+            "default_workdir": config.VIBEONE_WORKDIR,
+            "shortcuts": mgr.get_shortcut_dirs(),
+            "dir_count": dir_count,
+            "file_count": file_count,
+            "entries": entries,
+        }
+
     @router.post("/api/fs/mkdir")
     async def create_directory(body: MkdirRequest, _token: str = Depends(require_http_auth)):
         name = body.name.strip()
@@ -344,10 +454,38 @@ def build_files_router(
             },
         )
 
+    @router.get("/api/fs/file/download")
+    async def download_file(
+        path: str = Query(..., min_length=1),
+        workdir: Optional[str] = None,
+        profile: Optional[str] = None,
+        session_id: Optional[str] = None,
+        _token: str = Depends(require_http_auth),
+    ):
+        target, _ = _resolve_preview_file_path(
+            path, workdir=workdir, profile=profile, session_id=session_id
+        )
+        if not os.path.exists(target):
+            raise HTTPException(status_code=404, detail=f"文件不存在: {target}")
+        if os.path.isdir(target):
+            raise HTTPException(status_code=400, detail=f"目标路径是目录，暂不支持直接下载: {target}")
+        if not os.path.isfile(target):
+            raise HTTPException(status_code=400, detail=f"目标不是常规文件: {target}")
+        fpath = Path(target)
+        mime_type = mimetypes.guess_type(str(fpath))[0] or "application/octet-stream"
+        return FileResponse(
+            target,
+            filename=fpath.name,
+            media_type=mime_type,
+            headers={"Cache-Control": "no-store"},
+        )
+
     return router, {
         "list_directories": list_directories,
+        "list_directory_entries": list_directory_entries,
         "create_directory": create_directory,
         "read_file_preview": read_file_preview,
         "serve_preview_file_raw": serve_preview_file_raw,
+        "download_file": download_file,
         "_resolve_preview_file_path": _resolve_preview_file_path,
     }

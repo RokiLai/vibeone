@@ -395,6 +395,7 @@
           const loadedProfile = data.current_profile || reqProfile;
           _sessionsLastLoadedAt = Date.now();
           _sessionsLastLoadedProfile = loadedProfile;
+          if (data.general_workdir) state.generalWorkdir = data.general_workdir;
           state.sessionsLoaded = true;
           state.sessionsCache = data.sessions || [];
           state.archivedSessionsCache = data.archived_sessions || [];

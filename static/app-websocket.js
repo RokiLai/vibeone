@@ -293,8 +293,7 @@
           state.pendingPermissions.clear();
           (snap.pending_permissions || []).forEach((p) => state.pendingPermissions.set(p.key, p));
           renderPermissions();
-          state.queuedPrompts = Array.isArray(snap.queued_prompts) ? snap.queued_prompts : [];
-          renderQueueBar();
+          if (typeof setQueuedPromptsForSession === 'function') setQueuedPromptsForSession(snap.queued_prompts, snap.current_profile || state.currentProfile, snap.session_id || state.currentSessionId);
           if (typeof VibeTelemetry !== 'undefined') {
             const snapMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - snapStarted;
             VibeTelemetry.recordSpan(
@@ -315,8 +314,7 @@
           }
         } else if (msg.type === 'queue_update') {
           if (!forCurView()) return;
-          state.queuedPrompts = Array.isArray(msg.data) ? msg.data : [];
-          renderQueueBar();
+          if (typeof setQueuedPromptsForSession === 'function') setQueuedPromptsForSession(msg.data, msg.profile || state.currentProfile, msg.session_id || state.currentSessionId);
         } else if (msg.type === 'status') {
           if (!forCurView()) return;
           applyStatus(msg.data);

@@ -1,22 +1,25 @@
     function setSettingsView(view) {
-      const next = view === 'archived' ? 'archived' : (view === 'security' ? 'security' : 'main');
+      const next = view === 'archived' ? 'archived' : (view === 'security' ? 'security' : (view === 'muse' ? 'muse' : 'main'));
       state.settingsView = next;
       const isMain = next === 'main';
       const isArchived = next === 'archived';
       const isSecurity = next === 'security';
+      const isMuse = next === 'muse';
       if (els.btnSettingsBack) els.btnSettingsBack.classList.toggle('hidden', isMain);
       if (els.settingsMainView) els.settingsMainView.classList.toggle('hidden', !isMain);
       if (els.settingsArchivedView) els.settingsArchivedView.classList.toggle('hidden', !isArchived);
       if (els.settingsSecurityView) els.settingsSecurityView.classList.toggle('hidden', !isSecurity);
+      const museView = $('settings-muse-view');
+      if (museView) museView.classList.toggle('hidden', !isMuse);
       if (els.settingsModalTitle) {
         els.settingsModalTitle.textContent = isArchived
           ? '已归档会话'
-          : (isSecurity ? '密钥与远程连接' : '设置');
+          : (isSecurity ? '密钥与远程连接' : (isMuse ? 'Muse 远程连接' : '设置'));
       }
       if (els.settingsModalSubtitle) {
         els.settingsModalSubtitle.textContent = isArchived
           ? '点击可查看会话，或恢复到左侧列表'
-          : (isSecurity ? '公网直连 Passkey 与远程中继' : '会话管理、推送通知与账号安全');
+          : (isSecurity ? '公网直连 Passkey 与远程中继' : (isMuse ? '自助生成专属 Base URL 与 API Key' : '会话管理、推送通知与账号安全'));
       }
       if (isArchived) {
         if (els.archivedSearch) els.archivedSearch.value = '';
@@ -27,6 +30,8 @@
           VibeRelayUi.renderModeBadge();
           VibeRelayUi.refreshHostRelayInfo();
         }
+      } else if (isMuse && typeof VibeMuseSettings !== 'undefined') {
+        VibeMuseSettings.refresh();
       }
     }
 
@@ -35,6 +40,7 @@
       updateArchivedBadge();
       updatePushUi();
       refreshPasskeyBindStatus();
+      if (typeof VibeMuseSettings !== 'undefined') VibeMuseSettings.syncEntryVisibility();
       setSettingsView(view);
       els.settingsModal.classList.remove('hidden');
       if (typeof VibeRelayUi !== 'undefined') {
@@ -52,6 +58,7 @@
     els.btnSidebarSettings?.addEventListener('click', () => openSettingsModal('main'));
     els.btnSettingsArchived?.addEventListener('click', () => setSettingsView('archived'));
     els.btnSettingsSecurity?.addEventListener('click', () => setSettingsView('security'));
+    $('btn-settings-muse')?.addEventListener('click', () => setSettingsView('muse'));
     els.btnSettingsBack?.addEventListener('click', () => setSettingsView('main'));
     els.archivedSearch?.addEventListener('input', scheduleArchivedSearch);
     $('btn-settings-close')?.addEventListener('click', closeSettingsModal);

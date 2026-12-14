@@ -86,6 +86,16 @@ def is_codex_profile(profile: Optional[str]) -> bool:
     return _is_valid_profile_name(p) and (cfg.CODEX_PROFILES_DIR / p).is_dir()
 
 
+def is_muse_profile(profile: Optional[str]) -> bool:
+    return str(profile or "").strip() == _cfg().MUSE_PROFILE_NAME
+
+
+def is_muse_enabled() -> bool:
+    from .muse_store import is_muse_configured
+
+    return is_muse_configured(_cfg().DB_PATH)
+
+
 def _unwrap_native_codex_binary(bin_path: str) -> str:
     """If `bin_path` is the npm JS wrapper (`codex.js`), resolve the native Rust binary directly."""
     try:
@@ -241,6 +251,8 @@ def _read_codex_auth_hint(profile: Optional[str] = None) -> Tuple[bool, Optional
 
 def resolve_profile_home(profile: str) -> Path:
     cfg = _cfg()
+    if cfg.is_muse_profile(profile):
+        return Path(cfg.ensure_general_workdir())
     if cfg.is_codex_profile(profile):
         return cfg.REAL_HOME
     if profile == "default":
@@ -421,13 +433,24 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "deletable": True,
             }
         )
+    if cfg.is_muse_enabled() or current_profile == cfg.MUSE_PROFILE_NAME:
+        profiles.append(
+            {
+                "name": cfg.MUSE_PROFILE_NAME,
+                "backend": "muse",
+                "email": "Muse",
+                "logged_in": True,
+                "is_current": current_profile == cfg.MUSE_PROFILE_NAME,
+                "deletable": False,
+            }
+        )
     return profiles
 
 
 def resolve_deletable_profile_dir(profile: str) -> Tuple[str, Path]:
     cfg = _cfg()
     p = str(profile or "").strip()
-    if not p or p in ("default", cfg.CODEX_PROFILE_NAME) or not _is_valid_profile_name(p):
+    if not p or p in ("default", cfg.CODEX_PROFILE_NAME, cfg.MUSE_PROFILE_NAME) or not _is_valid_profile_name(p):
         raise ValueError(f"系统默认账号或非法名称不可删除: {p}")
     real_home = cfg.REAL_HOME.resolve()
     for backend, base_dir in (("codex", cfg.CODEX_PROFILES_DIR), ("agy", cfg.AGY_PROFILES_DIR)):

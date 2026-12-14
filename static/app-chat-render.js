@@ -388,11 +388,12 @@
           node.dataset.itemType = 'thought';
           node.dataset.bodyLazy = '1';
           node.className = 'tool-card';
+          const isMuseStep = state.currentBackend === 'muse' || String(item.id || '').startsWith('muse_');
           node.innerHTML = `
             <summary>
               <svg class="chevron w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-              <span class="w-2 h-2 rounded-full bg-purple-400 shrink-0"></span>
-              <span class="font-medium text-purple-200">思考过程</span>
+              <span class="w-2 h-2 rounded-full ${isMuseStep ? 'bg-sky-400' : 'bg-purple-400'} shrink-0"></span>
+              <span class="font-medium ${isMuseStep ? 'text-sky-200' : 'text-purple-200'}">${isMuseStep ? '执行进度' : '思考过程'}</span>
               <span class="thought-preview text-xs text-slate-400 truncate flex-1"></span>
             </summary>
             <div class="tool-body selectable-text"></div>`;

@@ -141,10 +141,22 @@
       els.emptyState.classList.add('hidden');
       const cardId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const sessionKey = _getActiveCardSessionKey();
+      const cmdMatch = String(title || '').trim().match(/^\/([a-zA-Z0-9_-]+)/);
+      const cardKey = String(options.cardKey || (cmdMatch ? cmdMatch[1] : '')).trim().replace(/^\/+/, '').toLowerCase();
+      if (cardKey && options.dedupe !== false) {
+        for (const [oldId, oldEntry] of Array.from(ephemeralCards.entries())) {
+          if (oldEntry && oldEntry.kind === 'local' && oldEntry.sessionKey === sessionKey && oldEntry.cardKey === cardKey) {
+            oldEntry.closed = true;
+            ephemeralCards.delete(oldId);
+            if (oldEntry.card && oldEntry.card.parentNode) oldEntry.card.remove();
+          }
+        }
+      }
       const card = document.createElement('div');
       card.dataset.localCardId = cardId;
       card.dataset.ephemeralCard = 'local';
       card.dataset.sessionKey = sessionKey;
+      if (cardKey) card.dataset.localCardKey = cardKey;
       card.className = 'rounded-2xl border border-blue-500/35 bg-surface/95 px-4 py-3 shadow-sm space-y-2 selectable-text';
       card.innerHTML = `
         <div class="flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
@@ -152,7 +164,12 @@
             <span class="local-card-dot w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0"></span>
             <span class="truncate">${escapeHtml(title)}</span>
           </span>
-          <span class="local-card-status text-[10px] text-slate-500 shrink-0"></span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="local-card-status text-[10px] text-slate-500 shrink-0"></span>
+            <button type="button" class="local-card-close p-1 -mr-1 rounded-lg text-slate-400 hover:text-white hover:bg-card active:scale-95 transition shrink-0" title="关闭卡片" aria-label="关闭卡片">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
         </div>
         <div class="local-card-body text-xs text-slate-200 space-y-2"></div>
       `;
@@ -161,39 +178,39 @@
       const bodyEl = card.querySelector('.local-card-body');
 
       const applyState = (html, opts = {}) => {
-        const isLoading = Boolean(opts.loading);
-        const isError = Boolean(opts.error);
-        const statusText =
-          typeof opts.statusText === 'string'
-            ? opts.statusText
-            : isLoading
-              ? '加载中...'
-              : isError
-                ? '获取失败'
-                : '本地即时命令';
-        dotEl.className = `local-card-dot w-1.5 h-1.5 rounded-full shrink-0 ${
-          isError ? 'bg-rose-400' : 'bg-blue-400'
-        }${isLoading ? ' animate-pulse' : ''}`;
-        statusEl.className = `local-card-status text-[10px] shrink-0 ${
-          isError ? 'text-rose-300' : isLoading ? 'text-blue-300/90' : 'text-slate-500'
-        }`;
+        const isLoading = Boolean(opts.loading), isError = Boolean(opts.error);
+        const statusText = typeof opts.statusText === 'string'
+          ? opts.statusText
+          : isLoading ? '加载中...' : isError ? '获取失败' : '本地即时命令';
+        dotEl.className = `local-card-dot w-1.5 h-1.5 rounded-full shrink-0 ${isError ? 'bg-rose-400' : 'bg-blue-400'}${isLoading ? ' animate-pulse' : ''}`;
+        statusEl.className = `local-card-status text-[10px] shrink-0 ${isError ? 'text-rose-300' : isLoading ? 'text-blue-300/90' : 'text-slate-500'}`;
         statusEl.textContent = statusText;
         bodyEl.innerHTML = html;
       };
 
+      const entry = { id: cardId, kind: 'local', cardKey, sessionKey, card, closed: false };
+      const closeCard = () => {
+        if (entry.closed) return;
+        entry.closed = true;
+        ephemeralCards.delete(cardId);
+        card.remove();
+        _syncEmptyStateForCurrentChat();
+        if (typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
+      };
+      const closeBtn = card.querySelector('.local-card-close');
+      if (closeBtn) closeBtn.addEventListener('click', closeCard);
+
       applyState(bodyHtml, options);
-      ephemeralCards.set(cardId, { id: cardId, kind: 'local', sessionKey, card, closed: false });
+      ephemeralCards.set(cardId, entry);
       _pruneEphemeralCards();
       els.chatList.appendChild(card);
       state.autoScroll = true;
       scrollToBottom(true);
 
       return {
-        card,
-        bodyEl,
-        dotEl,
-        statusEl,
+        card, bodyEl, dotEl, statusEl, close: closeCard,
         setContent(nextHtml, nextOpts = {}) {
+          if (entry.closed) return;
           applyState(nextHtml, nextOpts);
           if (card.isConnected && typeof syncScrollBottomBtn === 'function') syncScrollBottomBtn();
         },
@@ -368,10 +385,7 @@
           </div>
         </div>
       `;
-      const cardCtrl = appendLocalInfoCard('/quota · 账号模型余量', loadingHtml, {
-        loading: true,
-        statusText: '加载中...',
-      });
+      const cardCtrl = appendLocalInfoCard('/quota · 账号模型余量', loadingHtml, { cardKey: 'quota', loading: true, statusText: '加载中...' });
       try {
         const qs = new URLSearchParams();
         if (refresh) qs.set('refresh', '1');

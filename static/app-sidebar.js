@@ -128,9 +128,11 @@
         const norm = normalizeDirKey(cwd) || currentWorkdirKey || '/';
         let grp = groupMap.get(norm);
         if (!grp) {
+          const isGeneral = typeof isGeneralWorkdir === 'function' && isGeneralWorkdir(norm);
           grp = {
             cwd: norm,
-            dirName: basenamePath(norm),
+            dirName: isGeneral ? '通用对话' : basenamePath(norm),
+            isGeneral,
             sessions: [],
             latestTs: 0,
             hasCurrent: norm === currentWorkdirKey,
@@ -140,9 +142,7 @@
         return grp;
       };
 
-      if (currentWorkdirKey) {
-        ensureGroup(currentWorkdirKey);
-      }
+      if (currentWorkdirKey) ensureGroup(currentWorkdirKey);
 
       const isSessionCurrent = (s) => {
         if (!s || !s.session_id) return false;
@@ -186,6 +186,7 @@
       }
 
       groups.sort((a, b) => {
+        if (Boolean(a.isGeneral) !== Boolean(b.isGeneral)) return a.isGeneral ? -1 : 1;
         const diff = (b.latestTs || 0) - (a.latestTs || 0);
         if (diff !== 0) return diff;
         return a.dirName.localeCompare(b.dirName);
@@ -255,6 +256,7 @@
             state.pendingPermissions.clear();
           }
           if (typeof renderPermissions === 'function') renderPermissions();
+          if (typeof clearQueuedPrompts === 'function') clearQueuedPrompts();
           renderSidebarSessions({ force: true });
         } else if (!state.isBusy) {
           syncCurrentSession({ silent: false });
@@ -320,12 +322,10 @@
         }`;
 
         const folderIconColor =
-          grpPermCount > 0
-            ? 'text-amber-400'
-            : grpRunningOnlyCount > 0
-            ? 'text-blue-400'
-            : grp.hasCurrent
-            ? 'text-emerald-400'
+          grpPermCount > 0 ? 'text-amber-400'
+            : grpRunningOnlyCount > 0 ? 'text-blue-400'
+            : grp.isGeneral ? 'text-sky-400'
+            : grp.hasCurrent ? 'text-emerald-400'
             : 'text-slate-400';
 
         const dirStatusBadges = [
@@ -340,11 +340,11 @@
         const toggleBtn = document.createElement('button');
         toggleBtn.type = 'button';
         toggleBtn.className = 'flex-1 min-w-0 flex items-center gap-1.5 text-left';
-        toggleBtn.title = grp.cwd;
+        toggleBtn.title = grp.isGeneral ? '通用对话（无工作目录）' : grp.cwd;
         setSbAttrs(toggleBtn, 'toggle-dir', 'data-cwd', grp.cwd);
         toggleBtn.innerHTML = `
           <svg class="w-3 h-3 text-slate-500 shrink-0 transition-transform ${isCollapsed ? '-rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
-          <svg class="w-3.5 h-3.5 shrink-0 ${folderIconColor}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/></svg>
+          ${typeof getSidebarGroupIconSvg === 'function' ? getSidebarGroupIconSvg(grp, folderIconColor) : `<svg class="w-3.5 h-3.5 shrink-0 ${folderIconColor}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/></svg>`}
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="text-xs font-semibold ${grp.hasCurrent || grpPermCount > 0 || grpRunningOnlyCount > 0 ? 'text-slate-100' : 'text-slate-300'} truncate">${escapeHtml(grp.dirName)}</span>
@@ -361,7 +361,7 @@
         const addInDirBtn = document.createElement('button');
         addInDirBtn.type = 'button';
         addInDirBtn.className = 'p-1 rounded-md text-slate-400 hover:text-white hover:bg-blue-600/80 active:scale-95 transition';
-        addInDirBtn.title = `在 ${grp.dirName} 新建会话`;
+        addInDirBtn.title = grp.isGeneral ? '新建通用对话' : `在 ${grp.dirName} 新建会话`;
         setSbAttrs(addInDirBtn, 'new-in-dir', 'data-cwd', grp.cwd);
         addInDirBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>';
         headerActions.appendChild(addInDirBtn);
@@ -372,19 +372,21 @@
           batchBtn.className = isBatchDir
             ? 'p-1 rounded-md text-amber-200 bg-amber-500/25 active:scale-95 transition'
             : 'p-1 rounded-md text-slate-500 hover:text-amber-300 hover:bg-amber-950/60 active:scale-95 transition';
-          batchBtn.title = isBatchDir ? '退出批量归档' : `批量归档 ${grp.dirName} 下的会话`;
+          batchBtn.title = isBatchDir ? '退出批量归档' : (grp.isGeneral ? '批量归档通用对话' : `批量归档 ${grp.dirName} 下的会话`);
           setSbAttrs(batchBtn, 'batch-dir', 'data-cwd', grp.cwd);
           batchBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"/></svg>';
           headerActions.appendChild(batchBtn);
         }
 
-        const removeDirBtn = document.createElement('button');
-        removeDirBtn.type = 'button';
-        removeDirBtn.className = 'p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-950/60 active:scale-95 transition';
-        removeDirBtn.title = `从侧边栏移除目录 ${grp.dirName}`;
-        setSbAttrs(removeDirBtn, 'remove-dir', 'data-cwd', grp.cwd);
-        removeDirBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>';
-        headerActions.appendChild(removeDirBtn);
+        if (!grp.isGeneral) {
+          const removeDirBtn = document.createElement('button');
+          removeDirBtn.type = 'button';
+          removeDirBtn.className = 'p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-950/60 active:scale-95 transition';
+          removeDirBtn.title = `从侧边栏移除目录 ${grp.dirName}`;
+          setSbAttrs(removeDirBtn, 'remove-dir', 'data-cwd', grp.cwd);
+          removeDirBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>';
+          headerActions.appendChild(removeDirBtn);
+        }
 
         headerRow.appendChild(toggleBtn);
         headerRow.appendChild(headerActions);

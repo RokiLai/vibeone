@@ -245,6 +245,9 @@
       }
 
       function apiFetch(path, init = {}) {
+        if (typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.shouldHandleFetch(path)) {
+          return VibeRelayMuse.fetch(path, init);
+        }
         const driver = getActiveDriver();
         if (driver && typeof driver.fetch === 'function') {
           return driver.fetch(path, init, getConfig());
@@ -253,6 +256,9 @@
       }
 
       function openSocket(pathOrQuery) {
+        if (typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.shouldHandleSocket(pathOrQuery)) {
+          return VibeRelayMuse.openSocket(pathOrQuery);
+        }
         const driver = getActiveDriver();
         if (driver && typeof driver.openSocket === 'function') {
           return driver.openSocket(pathOrQuery, getConfig());
@@ -261,6 +267,10 @@
       }
 
       function resolveAssetUrl(path) {
+        if (typeof VibeRelayMuse !== 'undefined') {
+          const museUrl = VibeRelayMuse.resolveAssetUrl(path);
+          if (museUrl) return museUrl;
+        }
         const driver = getActiveDriver();
         if (driver && typeof driver.resolveAssetUrl === 'function') {
           return driver.resolveAssetUrl(path, getConfig());

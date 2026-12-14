@@ -72,7 +72,8 @@
                 <span class="text-slate-300 font-mono truncate">${escapeHtml(state.currentSessionId || '-')} · ${msgCount} 条记录</span>
               </div>
             </div>
-          `
+          `,
+          { cardKey: 'usage' }
         );
         return true;
       }
@@ -111,7 +112,8 @@
           appendLocalInfoCard(
             '/mode · 可用执行模式',
             `<div class="text-slate-300">当前模式：<span class="font-mono text-blue-300">${escapeHtml(els.modeSelect.value || 'default')}</span></div>
-             <div class="text-slate-400">可用参数：${opts.map((v) => `<code class="px-1.5 py-0.5 rounded bg-bg border border-border text-slate-200">/mode ${escapeHtml(v)}</code>`).join(' ')}</div>`
+             <div class="text-slate-400">可用参数：${opts.map((v) => `<code class="px-1.5 py-0.5 rounded bg-bg border border-border text-slate-200">/mode ${escapeHtml(v)}</code>`).join(' ')}</div>`,
+            { cardKey: 'mode' }
           );
         }
         return true;
@@ -129,7 +131,7 @@
             </div>`
           )
           .join('');
-        appendLocalInfoCard(`/help · ${engineLabel} 可用指令`, `<div>${rows}</div>`);
+        appendLocalInfoCard(`/help · ${engineLabel} 可用指令`, `<div>${rows}</div>`, { cardKey: 'help' });
         return true;
       }
 

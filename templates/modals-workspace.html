@@ -54,6 +54,13 @@
         >
           <span>＋ 在当前目录创建新会话</span>
         </button>
+        <button
+          id="btn-dir-create-general"
+          type="button"
+          class="w-full py-2 px-4 rounded-xl border border-border bg-bg hover:bg-card active:scale-[0.99] text-xs font-medium text-slate-300 hover:text-white transition flex items-center justify-center gap-1.5"
+        >
+          <span>无需目录，直接对话</span>
+        </button>
       </div>
     </div>
   </div>
@@ -108,6 +115,64 @@
     </div>
   </div>
 
+  <!-- SFTP-Style File Browser Modal -->
+  <div id="file-browser-modal" class="hidden fixed top-0 left-0 right-0 full-viewport-layer z-50 bg-black/75 backdrop-blur-sm flex flex-col justify-end sm:justify-center sm:items-center">
+    <div class="w-full sm:max-w-4xl h-[88dvh] sm:h-[84dvh] bg-surface border-t sm:border border-border rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl">
+      <!-- Header -->
+      <div class="px-4 py-3 border-b border-border flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/></svg>
+            <span class="text-sm font-semibold text-white truncate">文件浏览</span>
+            <span id="fb-stats" class="text-[11px] px-2 py-0.5 rounded-full bg-card border border-border text-slate-300 shrink-0"></span>
+          </div>
+          <div class="text-[11px] text-slate-400 truncate mt-0.5">只读浏览本机目录、预览文件内容或下载文件</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-fb-refresh" type="button" class="px-2.5 py-1 rounded-lg border border-border bg-card text-xs text-slate-200 hover:bg-slate-800 active:scale-95 transition">刷新</button>
+          <button id="btn-fb-close" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs text-slate-200 hover:bg-slate-700 active:scale-95 transition">关闭</button>
+        </div>
+      </div>
+
+      <!-- Shortcuts -->
+      <div id="fb-shortcuts" class="px-3 pt-2.5 pb-1 flex items-center gap-1.5 overflow-x-auto shrink-0"></div>
+
+      <!-- Path Bar -->
+      <form id="fb-path-form" class="px-3 py-1.5 flex items-center gap-1.5 shrink-0">
+        <button id="btn-fb-up" type="button" class="px-2.5 py-1.5 rounded-xl border border-border bg-bg hover:bg-card text-xs text-slate-200 disabled:opacity-40 shrink-0" title="返回上级目录">↑ 上级</button>
+        <input id="fb-path-input" type="text" placeholder="/path/to/directory" class="flex-1 min-w-0 rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none" />
+        <button type="submit" class="px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-slate-800 text-xs text-slate-200 shrink-0">前往</button>
+      </form>
+
+      <!-- Breadcrumbs -->
+      <div id="fb-breadcrumbs" class="px-3 pb-1.5 flex items-center gap-1 overflow-x-auto text-[11px] font-mono text-slate-400 shrink-0"></div>
+
+      <!-- Filter & Sort Controls -->
+      <div class="px-3 py-1.5 border-y border-border/70 bg-bg/40 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <input id="fb-filter-input" type="search" placeholder="过滤当前目录文件名..." class="flex-1 min-w-0 max-w-xs rounded-lg border border-border/80 bg-bg px-2.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none" />
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div class="inline-flex rounded-lg border border-border/80 bg-bg p-0.5 text-[11px]">
+            <button type="button" data-fb-sort="name" class="fb-sort-btn px-2 py-0.5 rounded-md text-slate-300 hover:text-white transition">名称</button>
+            <button type="button" data-fb-sort="mtime" class="fb-sort-btn px-2 py-0.5 rounded-md text-slate-300 hover:text-white transition">时间</button>
+            <button type="button" data-fb-sort="size" class="fb-sort-btn px-2 py-0.5 rounded-md text-slate-300 hover:text-white transition">大小</button>
+          </div>
+          <button id="btn-fb-hidden" type="button" class="px-2 py-1 rounded-lg border border-border bg-bg hover:bg-card text-[11px] text-slate-400 transition">隐藏文件</button>
+        </div>
+      </div>
+
+      <!-- SFTP Table Header (Desktop) -->
+      <div class="hidden sm:flex items-center gap-2 px-4 py-1.5 border-b border-border/50 text-[11px] text-slate-500 font-medium bg-surface shrink-0">
+        <span class="flex-1 min-w-0">名称</span>
+        <span class="w-20 text-right shrink-0">大小</span>
+        <span class="w-28 text-right shrink-0">修改时间</span>
+        <span class="w-8 text-right shrink-0">操作</span>
+      </div>
+
+      <!-- Entries List -->
+      <div id="fb-list" class="flex-1 overflow-y-auto divide-y divide-border/40 bg-bg safe-bottom"></div>
+    </div>
+  </div>
+
   <!-- File Preview Modal -->
   <div id="file-preview-modal" class="hidden fixed top-0 left-0 right-0 full-viewport-layer z-50 bg-black/75 backdrop-blur-sm flex flex-col justify-end sm:justify-center sm:items-center">
     <div class="w-full sm:max-w-4xl h-[88dvh] sm:h-[84dvh] bg-surface border-t sm:border border-border rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl">
@@ -128,6 +193,7 @@
           <button id="btn-file-preview-md-toggle" type="button" class="hidden px-2 py-1 rounded-lg border border-border bg-card text-xs text-blue-300 hover:bg-slate-800 active:scale-95 transition">源码</button>
           <button id="btn-file-preview-wrap" type="button" class="hidden sm:inline-flex px-2 py-1 rounded-lg border border-border bg-card text-xs text-slate-300 hover:bg-slate-800 active:scale-95 transition" title="切换自动换行">换行</button>
           <button id="btn-file-preview-copy" type="button" class="px-2 py-1 rounded-lg border border-border bg-card text-xs text-slate-200 hover:bg-slate-800 active:scale-95 transition">复制</button>
+          <button id="btn-file-preview-download" type="button" class="px-2 py-1 rounded-lg border border-border bg-card text-xs text-emerald-300 hover:bg-slate-800 active:scale-95 transition">下载</button>
           <button id="btn-file-preview-refresh" type="button" class="px-2 py-1 rounded-lg border border-border bg-card text-xs text-slate-200 hover:bg-slate-800 active:scale-95 transition">刷新</button>
           <button id="btn-file-preview-close" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs text-slate-200 hover:bg-slate-700 active:scale-95 transition">关闭</button>
         </div>

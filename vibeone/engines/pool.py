@@ -4,21 +4,30 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import WebSocket
 
 from .. import config, quota
+from ..muse_store import MuseStore
 from ..push import WebPushManager
 from ..store import SessionStore
 from .acp import AgyACPManager
 from .binary_watch import PoolBinaryWatchMixin
 from .codex import CodexAppServerManager
+from .muse import MuseEngineManager
 
 logger = config.logger
 
 class ProfileManagerPool(PoolBinaryWatchMixin):
     """Lazy warm-pool of per-profile AgyACPManager instances for instant (<50ms) switching."""
 
-    def __init__(self, workdir: str, store: SessionStore, push: Optional[WebPushManager] = None):
+    def __init__(
+        self,
+        workdir: str,
+        store: SessionStore,
+        push: Optional[WebPushManager] = None,
+        muse_store: Optional[MuseStore] = None,
+    ):
         self.default_workdir = workdir
         self.store = store
         self.push = push
+        self.muse_store = muse_store or MuseStore(store.db_path)
         self.clients: Set[WebSocket] = set()
         self._client_visible: Dict[WebSocket, bool] = {}
         self._client_views: Dict[WebSocket, Dict[str, Optional[str]]] = {}
@@ -41,10 +50,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
         self._get_or_create(self.current_profile)
 
     def _create_manager(self, profile: str) -> AgyACPManager:
-        cls = CodexAppServerManager if config.is_codex_profile(profile) else AgyACPManager
-        mgr = cls(
-            self.default_workdir,
-            self.store,
+        kwargs: Dict[str, Any] = dict(
             push=self.push,
             profile=profile,
             clients=self.clients,
@@ -52,6 +58,12 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
             client_views=self._client_views,
             is_active_fn=lambda p=profile: self.current_profile == p,
         )
+        if config.is_muse_profile(profile):
+            mgr = MuseEngineManager(self.default_workdir, self.store, muse_store=self.muse_store, **kwargs)
+            mgr._client_senders = self._client_senders
+            return mgr
+        cls = CodexAppServerManager if config.is_codex_profile(profile) else AgyACPManager
+        mgr = cls(self.default_workdir, self.store, **kwargs)
         mgr._client_senders = self._client_senders
         mgr._on_binary_updated = (
             self._schedule_sibling_codex_reloads
@@ -105,9 +117,17 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
     def __getattr__(self, name: str) -> Any:
         return getattr(self.active, name)
 
+    def get_muse_manager(self) -> MuseEngineManager:
+        mgr = self._get_or_create(config.MUSE_PROFILE_NAME)
+        return mgr  # type: ignore[return-value]
+
     @staticmethod
     def _is_warm(mgr: Optional[AgyACPManager]) -> bool:
-        return bool(mgr and mgr.connected and mgr.proc and mgr.proc.returncode is None)
+        if mgr is None or not mgr.connected:
+            return False
+        if getattr(mgr, "backend", "") == "muse":
+            return True
+        return bool(mgr.proc and mgr.proc.returncode is None)
 
     def _get_profile_lock(self, profile: str) -> asyncio.Lock:
         lock = self._profile_locks.get(profile)

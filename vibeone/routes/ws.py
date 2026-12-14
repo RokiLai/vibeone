@@ -190,7 +190,10 @@ def build_ws_router(
                 if btw_id:
                     await mgr.cancel_btw(btw_id)
             elif action in ("reset", "new_session"):
-                workdir = msg.get("workdir")
+                is_general_req = bool(msg.get("general"))
+                workdir = config.ensure_general_workdir() if is_general_req else msg.get("workdir")
+                if workdir and config.is_general_workdir(workdir):
+                    workdir = config.ensure_general_workdir()
                 try:
                     new_sid = await mgr.reset_session(
                         workdir=workdir,
@@ -205,7 +208,12 @@ def build_ws_router(
                     dir_path = rt.workdir if rt else mgr.workdir
                     dir_name = Path(dir_path).name or dir_path
                     await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=new_sid)})
-                    await _send_json({"type": "toast", "data": {"level": "info", "message": f"已在 {dir_name} 创建新会话"}})
+                    toast_msg = (
+                        "已创建新的通用对话"
+                        if config.is_general_workdir(dir_path)
+                        else f"已在 {dir_name} 创建新会话"
+                    )
+                    await _send_json({"type": "toast", "data": {"level": "info", "message": toast_msg}})
                 except Exception as exc:
                     if not ws_closed and expected_view_seq == view_seq:
                         await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})

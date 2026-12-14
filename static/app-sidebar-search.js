@@ -332,6 +332,7 @@
             closeSettingsModal();
             closeSidebar();
             showToast(`正在加载「${s.title || '会话'}」...`);
+            if (typeof clearQueuedPrompts === 'function') clearQueuedPrompts();
             sendWs({
               type: 'switch_session',
               session_id: s.session_id,

@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 import websockets
 
 from . import config
+from .muse_relay import build_muse_hello_fields, handle_muse_http_request
 from .relay_asgi import AsgiWebSocketBridge, invoke_asgi_http
 from .relay_chunks import DEFAULT_CHUNK_BYTES, RpcRequestAssembler, split_rpc_response_frames
 from .relay_crypto import RelayIdentity, decrypt_frame, derive_session_key, encrypt_frame
@@ -302,6 +303,9 @@ class RelayBridgeClient:
                 self._rpc_assembler.clear_client(cid)
                 await self._close_all_streams(client_id=cid)
             return
+        if mtype == "muse_http_req":
+            asyncio.create_task(handle_muse_http_request(self.app, msg, send_fn))
+            return
         if mtype != "frame":
             return
 
@@ -463,6 +467,7 @@ class RelayBridgeClient:
                         "host_secret": self.identity.host_secret,
                         "access_key": self.access_key,
                         "passkeys": self._load_host_passkeys(),
+                        **build_muse_hello_fields(self.app),
                     })
 
                     async for raw in ws:

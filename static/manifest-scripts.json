@@ -3,12 +3,16 @@
     "app-i18n-dict.js",
     "app-i18n-dict-qr.js",
     "app-i18n-dict-handoff.js",
+    "app-i18n-dict-general.js",
+    "app-i18n-dict-files.js",
     "app-i18n.js",
     "app-bootstrap.js",
+    "app-general-session.js",
     "app-telemetry.js",
     "app-transport.js",
     "app-crypto.js",
     "app-transport-relay.js",
+    "app-muse-relay.js",
     "app-sidebar-gestures.js",
     "app-sidebar-search.js",
     "app-sidebar-actions.js",
@@ -30,6 +34,7 @@
     "app-handoff.js",
     "app-profile-login.js",
     "app-settings.js",
+    "app-muse-settings.js",
     "app-relay-ui.js",
     "app-relay-auth.js",
     "app-direct-passkey-qr.js",
@@ -39,6 +44,7 @@
     "app-git-diff-format.js",
     "app-git-diff.js",
     "app-file-tools.js",
+    "app-file-browser.js",
     "app.js"
   ]
 }

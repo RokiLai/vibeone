@@ -66,6 +66,7 @@ class ModelRequest(BaseModel):
 class NewSessionRequest(BaseModel):
     workdir: Optional[str] = None
     profile: Optional[str] = None
+    general: bool = False
 
 
 class SwitchSessionRequest(BaseModel):

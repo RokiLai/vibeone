@@ -75,8 +75,9 @@
         iconEl.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>';
       }
 
+      const isMuse = state.currentBackend === 'muse';
       const parts = [];
-      if (thoughtCount > 0) parts.push(`${thoughtCount} 步思考`);
+      if (thoughtCount > 0) parts.push(isMuse ? `${thoughtCount} 步` : `${thoughtCount} 步思考`);
       if (toolCount > 0) parts.push(`${toolCount} 次工具`);
       const statsStr = parts.join(' · ') || '处理中';
 
@@ -87,7 +88,7 @@
       } else {
         const label =
           thoughtCount > 0 && toolCount === 0
-            ? `思考过程 · ${thoughtCount} 步`
+            ? `${isMuse ? '执行过程' : '思考过程'} · ${thoughtCount} 步`
             : toolCount > 0 && thoughtCount === 0
             ? `工具执行 · ${toolCount} 次`
             : `执行过程 · ${statsStr}`;
@@ -467,5 +468,29 @@
         return false;
       }
       return true;
+    }
+
+    function getQueueOwnerKey(profile, sessionId) {
+      const sid = String(sessionId || '').trim();
+      return sid ? `${String(profile || '').trim()}::${sid}` : '';
+    }
+
+    function getActiveQueuedPrompts() {
+      if (state.switchingToSessionId || state.switchingToProfile) return [];
+      const curKey = getQueueOwnerKey(state.currentProfile, state.currentSessionId);
+      if (state.queuedPromptsOwner && curKey !== state.queuedPromptsOwner) return [];
+      return Array.isArray(state.queuedPrompts) ? state.queuedPrompts : [];
+    }
+
+    function setQueuedPromptsForSession(list, profile, sessionId) {
+      state.queuedPrompts = Array.isArray(list) ? list : [];
+      state.queuedPromptsOwner = getQueueOwnerKey(profile, sessionId);
+      if (typeof renderQueueBar === 'function') renderQueueBar();
+    }
+
+    function clearQueuedPrompts() {
+      state.queuedPrompts = [];
+      state.queuedPromptsOwner = '';
+      if (typeof renderQueueBar === 'function') renderQueueBar();
     }
 

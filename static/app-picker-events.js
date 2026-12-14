@@ -18,14 +18,83 @@
     });
     els.modelSearch.addEventListener('input', renderModelList);
 
+    const btnSidebarNewGeneral = $('btn-sidebar-new-general');
+    if (btnSidebarNewGeneral) {
+      btnSidebarNewGeneral.addEventListener('click', () => requestNewGeneralSession());
+    }
     $('btn-sidebar-new').addEventListener('click', () => openDirModal(state.currentWorkdir));
     $('btn-header-new').addEventListener('click', () => {
-      if (state.currentWorkdir) {
+      if (isGeneralWorkdir(state.currentWorkdir)) {
+        requestNewGeneralSession();
+      } else if (state.currentWorkdir) {
         requestNewSession(state.currentWorkdir);
       } else {
-        openDirModal('');
+        requestNewGeneralSession();
       }
     });
+    const btnHeaderMore = $('btn-header-more');
+    const headerActionsMenu = $('header-actions-menu');
+    if (btnHeaderMore && headerActionsMenu) {
+      const closeHeaderMoreMenu = () => {
+        headerActionsMenu.classList.remove('is-open');
+        btnHeaderMore.setAttribute('aria-expanded', 'false');
+      };
+      btnHeaderMore.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = headerActionsMenu.classList.toggle('is-open');
+        btnHeaderMore.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      headerActionsMenu.addEventListener('click', (e) => {
+        if (e.target.closest('button')) closeHeaderMoreMenu();
+      });
+      document.addEventListener('click', (e) => {
+        if (!headerActionsMenu.classList.contains('is-open')) return;
+        if (!headerActionsMenu.contains(e.target) && !btnHeaderMore.contains(e.target)) {
+          closeHeaderMoreMenu();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && headerActionsMenu.classList.contains('is-open')) {
+          closeHeaderMoreMenu();
+        }
+      });
+    }
+    const btnBrandReload = $('btn-brand-reload');
+    if (btnBrandReload) {
+      btnBrandReload.addEventListener('click', async () => {
+        btnBrandReload.disabled = true;
+        btnBrandReload.classList.add('opacity-60');
+        try {
+          if (els.sidebar && !els.sidebar.classList.contains('-translate-x-full')) {
+            sessionStorage.setItem('vibeone_reopen_sidebar', '1');
+          }
+          if ('caches' in window && navigator.onLine !== false) {
+            const keys = await caches.keys();
+            await Promise.all(
+              keys.map((k) => caches.open(k).then((c) => c.delete('/')).catch(() => {}))
+            );
+          }
+          if ('serviceWorker' in navigator) {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (reg) await Promise.race([reg.update(), new Promise((r) => setTimeout(r, 500))]);
+          }
+        } catch (_) {}
+        window.location.reload();
+      });
+    }
+    try {
+      if (sessionStorage.getItem('vibeone_reopen_sidebar') === '1') {
+        sessionStorage.removeItem('vibeone_reopen_sidebar');
+        if (els.sidebar && els.sidebarBackdrop) {
+          els.sidebar.style.transition = 'none';
+          els.sidebar.classList.remove('-translate-x-full');
+          els.sidebarBackdrop.classList.remove('hidden');
+          requestAnimationFrame(() => {
+            els.sidebar.style.transition = '';
+          });
+        }
+      }
+    } catch (_) {}
     $('btn-dir-close').addEventListener('click', closeDirModal);
     els.dirModal.addEventListener('click', (e) => {
       if (e.target === els.dirModal) closeDirModal();
@@ -73,4 +142,8 @@
     els.btnDirCreateSession.addEventListener('click', () => {
       createSessionInDir(state.browsePath || state.currentWorkdir);
     });
+    const btnDirCreateGeneral = $('btn-dir-create-general');
+    if (btnDirCreateGeneral) {
+      btnDirCreateGeneral.addEventListener('click', () => requestNewGeneralSession());
+    }
 

@@ -208,7 +208,7 @@
         els.chatList.querySelectorAll('pre code:not([data-hljs-done="1"])').forEach((el) => enqueueCodeHighlight(el));
       }
       if (entry.title && els.sessionTitle) els.sessionTitle.textContent = entry.title;
-      if (entry.workdir && els.headerDirLabel) els.headerDirLabel.textContent = basenamePath(entry.workdir);
+      if (entry.workdir && typeof applyHeaderWorkdirState === 'function') applyHeaderWorkdirState(entry.workdir);
       if (typeof armSessionOpenPinBottom === 'function') armSessionOpenPinBottom();
       else { els.chatScroll.scrollTop = Math.max(0, (els.chatScroll.scrollHeight || 0) - (els.chatScroll.clientHeight || 0)); state.lastScrollTop = 0; state.autoScroll = true; els.btnScrollBottom.classList.add('hidden'); }
       if (typeof VibeTelemetry !== 'undefined') {
@@ -229,7 +229,7 @@
       _clearChatListNodes();
       els.emptyState.classList.add('hidden');
       if (title && els.sessionTitle) els.sessionTitle.textContent = title;
-      if (workdir && els.headerDirLabel) els.headerDirLabel.textContent = basenamePath(workdir);
+      if (workdir && typeof applyHeaderWorkdirState === 'function') applyHeaderWorkdirState(workdir);
       const box = document.createElement('div');
       box.id = 'session-switch-placeholder';
       box.className = 'flex items-center justify-center py-12 text-xs text-slate-400 gap-2 select-none';
@@ -423,7 +423,7 @@
     // Queued Messages Bar (Per-Session FIFO Message Queue)
     // =========================================================================
     function renderQueueBar() {
-      const list = state.queuedPrompts || [];
+      const list = typeof getActiveQueuedPrompts === 'function' ? getActiveQueuedPrompts() : (state.queuedPrompts || []);
       if (!list.length) {
         els.queueBar.classList.add('hidden');
         els.queueList.innerHTML = '';

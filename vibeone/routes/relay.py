@@ -117,6 +117,27 @@ def build_relay_router(
             raise HTTPException(status_code=404, detail="Relay client not found")
         return {"ok": True, "client_id": client_id}
 
+    @router.post("/api/relay/muse-token", dependencies=[Depends(require_http_auth)])
+    async def relay_muse_token():
+        bridge = get_relay_bridge()
+        if bridge is None or not bridge.connected:
+            return {"ok": False, "enabled": False, "token": ""}
+        base = _resolve_relay_http_base(bridge)
+        if not base:
+            return {"ok": False, "enabled": False, "token": ""}
+        status, data = await asyncio.to_thread(
+            _relay_http_json,
+            "POST",
+            f"{base}/relay/muse/session/from-host",
+            {
+                "device_id": bridge.identity.device_id,
+                "host_secret": bridge.identity.host_secret,
+            },
+        )
+        if status >= 400:
+            return {"ok": False, "enabled": False, "token": ""}
+        return data
+
     @router.post("/api/relay/passkey/grant", dependencies=[Depends(require_http_auth)])
     async def grant_relay_passkey(body: Optional[GrantRelayPasskeyRequest] = Body(default=None)):
         bridge = get_relay_bridge()

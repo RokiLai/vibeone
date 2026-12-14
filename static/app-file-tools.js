@@ -92,12 +92,24 @@
 
       if (data.kind === 'binary') {
         els.filePreviewContent.innerHTML = `
-          <div class="py-16 px-6 text-center space-y-2">
+          <div class="py-16 px-6 text-center space-y-3">
             <div class="text-sm font-medium text-slate-200">二进制文件，暂不支持文本预览</div>
             <div class="text-xs text-slate-400 font-mono break-all">${escapeHtml(data.path || '')}</div>
             <div class="text-[11px] text-slate-500">${escapeHtml(data.mime_type || 'application/octet-stream')} · ${escapeHtml(formatFileSize(data.size))}</div>
+            <div class="pt-1">
+              <button type="button" data-fp-binary-download="1" class="px-3.5 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-200 active:scale-95 transition">下载文件</button>
+            </div>
           </div>
         `;
+        const binDlBtn = els.filePreviewContent.querySelector('[data-fp-binary-download]');
+        if (binDlBtn && typeof downloadServerFile === 'function') {
+          binDlBtn.addEventListener('click', () => {
+            downloadServerFile(data.path || filePreviewState.path, {
+              name: data.name || basenamePath(data.path || filePreviewState.path),
+              size: data.size,
+            });
+          });
+        }
         return;
       }
 
@@ -300,6 +312,19 @@
         copyText(filePreviewState.data.content || '', els.btnFilePreviewCopy);
       }
     });
+    const btnFilePreviewDownload = $('btn-file-preview-download');
+    if (btnFilePreviewDownload) {
+      btnFilePreviewDownload.addEventListener('click', () => {
+        const data = filePreviewState.data;
+        const target = (data && data.path) || filePreviewState.path;
+        if (target && typeof downloadServerFile === 'function') {
+          downloadServerFile(target, {
+            name: (data && data.name) || basenamePath(target),
+            size: data && data.size,
+          });
+        }
+      });
+    }
     els.filePreviewPath.addEventListener('click', () => {
       const full = (filePreviewState.data && filePreviewState.data.path) || filePreviewState.path;
       if (full) {

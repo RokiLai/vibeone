@@ -1,6 +1,7 @@
 // Bilingual zh -> en dictionary additions for cross-profile/engine session handoff
 window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
   '交接': 'Handoff',
+  '交接会话': 'Hand Off Session',
   '将当前会话交接到其他账号或引擎': 'Hand off current session to another account or engine',
   '将当前会话交接到其他 AGY / Codex 账号继续': 'Hand off current session to another AGY / Codex account',
   '交接当前会话': 'Hand Off Session',

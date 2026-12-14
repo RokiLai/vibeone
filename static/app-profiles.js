@@ -17,9 +17,12 @@
           const isReloading = state.reloadingProfile === p.name;
           const isDeleting = state.deletingProfile === p.name;
           const canDelete = Boolean(p.deletable) && !isCur;
-          const sub = logged ? (p.email || '已登录') : '未登录（点击登录）';
+          const isMuse = p.backend === 'muse';
+          const sub = isMuse ? '远程记忆与工具' : (logged ? (p.email || '已登录') : '未登录（点击登录）');
           const engineTag = p.backend === 'codex'
             ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
+            : isMuse
+            ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-fuchsia-500/20 text-fuchsia-300 text-[9px] border border-fuchsia-500/30 shrink-0">Muse</span>'
             : '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
           const busyTag = p.busy_count > 0 ? '<span class="ml-1 px-1 rounded bg-indigo-500/25 text-indigo-300 text-[9px]">运行中</span>' : '';
           let rightLabel = '去登录';
@@ -65,7 +68,9 @@
                 </span>
                 <span class="text-[10px] shrink-0 ${rightClass}">${rightLabel}</span>
               </button>
-              <button
+              ${
+                !isMuse
+                  ? `<button
                 type="button"
                 data-profile-action="login"
                 data-profile-name="${escapeHtml(p.name)}"
@@ -76,9 +81,11 @@
                 class="p-1.5 rounded-lg border border-border/50 bg-bg/80 hover:bg-card text-slate-400 hover:text-amber-300 active:scale-95 transition shrink-0 disabled:opacity-50"
               >
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg>
-              </button>
+              </button>`
+                  : ''
+              }
               ${
-                logged
+                logged && !isMuse
                   ? `<button
                       type="button"
                       data-profile-action="reload"
@@ -139,10 +146,31 @@
         try {
           const qs = state.currentProfile ? `?profile=${encodeURIComponent(state.currentProfile)}` : '';
           const res = await apiFetch(`/api/profiles${qs}`, { credentials: 'same-origin' });
-          if (!res.ok) return;
-          const data = await res.json();
-          state.profiles = Array.isArray(data.profiles) ? data.profiles : [];
-          if (!state.currentProfile && data.current_profile) state.currentProfile = data.current_profile;
+          let list = [];
+          let serverCur = '';
+          if (res && res.ok) {
+            const data = await res.json();
+            list = Array.isArray(data.profiles) ? data.profiles : [];
+            serverCur = data.current_profile || '';
+          }
+          if (typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.isRelayMode()) {
+            const st = await VibeRelayMuse.checkStatus().catch(() => null);
+            if (st && st.enabled) {
+              list = list.filter((p) => p && p.name !== 'muse');
+              list.push({
+                name: 'muse',
+                backend: 'muse',
+                email: '云端常驻',
+                logged_in: true,
+                is_current: state.currentProfile === 'muse',
+                warm: true,
+                deletable: false,
+                cloud: true,
+              });
+            }
+          }
+          state.profiles = list;
+          if (!state.currentProfile && serverCur) state.currentProfile = serverCur;
           const curObj = state.profiles.find((p) => p.name === state.currentProfile);
           if (curObj) state.currentProfileEmail = curObj.email || '';
           renderProfileHeader();
@@ -207,6 +235,7 @@
         state.pendingPermissions.clear();
       }
       if (typeof renderPermissions === 'function') renderPermissions();
+      if (typeof clearQueuedPrompts === 'function') clearQueuedPrompts();
       resetFullTextSearchState({ retrigger: true });
       persistCurrentView();
       renderProfileHeader();
@@ -217,6 +246,19 @@
     async function switchProfile(name, force = false) {
       if (!name || name === state.currentProfile || state.switchingProfile) return;
       const targetInfo = (state.profiles || []).find((p) => p.name === name);
+      if (
+        typeof VibeRelayMuse !== 'undefined' &&
+        VibeRelayMuse.isRelayMode() &&
+        (name === 'muse' || state.currentProfile === 'muse')
+      ) {
+        _snapshotCurrentProfileCache();
+        _applyOptimisticProfileView(name, (targetInfo && targetInfo.email) || (name === 'muse' ? '云端常驻' : ''));
+        forceReconnectWs('muse_cloud_switch');
+        loadSidebarSessions(true);
+        loadProfiles();
+        showToast(`已切换账号: ${name}`);
+        return;
+      }
       const canHotWsSwitch = Boolean(
         !force &&
         targetInfo &&

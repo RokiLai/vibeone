@@ -4,6 +4,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from .. import config
 from ..handoff import execute_session_handoff, preview_session_handoff
 from ..schemas import (
     ArchiveSessionsRequest,
@@ -54,6 +55,7 @@ def build_sessions_router(
             "current_profile": mgr.current_profile,
             "current_session_id": cur_sid,
             "current_workdir": cur_workdir,
+            "general_workdir": config.VIBEONE_GENERAL_WORKDIR,
             "sessions": sessions,
             "archived_sessions": archived_sessions,
             "shortcuts": mgr.get_shortcut_dirs(),
@@ -146,9 +148,17 @@ def build_sessions_router(
     ):
         try:
             mgr = get_manager().get_manager(body.profile if body else None)
-            workdir = body.workdir if body else None
+            if body and body.general:
+                workdir = config.ensure_general_workdir()
+            else:
+                workdir = body.workdir if body else None
             new_sid = await mgr.reset_session(workdir=workdir)
-            return {"ok": True, "session_id": new_sid or mgr.session_id, "workdir": mgr.workdir}
+            return {
+                "ok": True,
+                "session_id": new_sid or mgr.session_id,
+                "workdir": mgr.workdir,
+                "is_general_session": config.is_general_workdir(mgr.workdir),
+            }
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 

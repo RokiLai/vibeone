@@ -200,6 +200,7 @@
           state.pendingPermissions.clear();
         }
         if (typeof renderPermissions === 'function') renderPermissions();
+        if (typeof clearQueuedPrompts === 'function') clearQueuedPrompts();
         if (state.lastSessionByProfile) state.lastSessionByProfile.set(targetProf, targetSid);
         if (typeof persistCurrentView === 'function') persistCurrentView();
         if (typeof renderSidebarSessions === 'function') renderSidebarSessions({ force: true });

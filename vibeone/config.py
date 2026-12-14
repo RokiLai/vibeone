@@ -31,6 +31,8 @@ VIBEONE_RELAY_PUBLIC_URL = (
 VIBEONE_RELAY_DEVICE_ID = os.environ.get("VIBEONE_RELAY_DEVICE_ID", "").strip()
 VIBEONE_RELAY_ACCESS_KEY = os.environ.get("VIBEONE_RELAY_ACCESS_KEY", "").strip()
 VIBEONE_RELAY_PAIR_CODE = os.environ.get("VIBEONE_RELAY_PAIR_CODE", "").strip()
+MUSE_PROFILE_NAME = "muse"
+VIBEONE_MUSE_PUBLIC_BASE_URL = os.environ.get("VIBEONE_MUSE_PUBLIC_BASE_URL", "").strip()
 LEGACY_DB_PATH = BASE_DIR / "agy_web.db"
 _ENV_DB_PATH = os.environ.get("VIBEONE_DB_PATH", "").strip()
 if _ENV_DB_PATH:
@@ -110,6 +112,31 @@ def _resolve_real_home() -> Path:
 
 
 REAL_HOME = _resolve_real_home()
+
+
+def ensure_general_workdir() -> str:
+    raw = (
+        os.environ.get("VIBEONE_GENERAL_WORKDIR", "").strip()
+        or str(REAL_HOME / ".vibeone" / "general")
+    )
+    path = Path(raw).expanduser()
+    path.mkdir(parents=True, exist_ok=True)
+    return str(path.resolve())
+
+
+VIBEONE_GENERAL_WORKDIR = ensure_general_workdir()
+
+
+def is_general_workdir(path: object) -> bool:
+    raw = str(path or "").strip()
+    if not raw:
+        return False
+    try:
+        return os.path.realpath(os.path.abspath(raw)) == os.path.realpath(VIBEONE_GENERAL_WORKDIR)
+    except OSError:
+        return os.path.abspath(raw) == os.path.abspath(VIBEONE_GENERAL_WORKDIR)
+
+
 AGY_PROFILES_DIR = Path(
     os.environ.get("AGY_PROFILES_DIR", str(REAL_HOME / ".config/agy/profiles"))
 )
@@ -134,6 +161,8 @@ from .profile_config import (  # noqa: E402
     get_prewarm_profiles,
     get_profile_token_file,
     is_codex_profile,
+    is_muse_enabled,
+    is_muse_profile,
     list_agy_profiles,
     read_agy_auth,
     resolve_agy_binary,

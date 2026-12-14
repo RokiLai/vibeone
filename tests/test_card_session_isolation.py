@@ -235,7 +235,7 @@ class MockNode {
   set innerHTML(v) {
     this._innerHTML = String(v || '');
     if (this._innerHTML.includes('local-card-body')) {
-      this._subMap = { '.local-card-dot': new MockNode('span'), '.local-card-status': new MockNode('span'), '.local-card-body': new MockNode('div') };
+      this._subMap = { '.local-card-dot': new MockNode('span'), '.local-card-status': new MockNode('span'), '.local-card-body': new MockNode('div'), '.local-card-close': new MockNode('button') };
     } else if (this._innerHTML.includes('btw-body')) {
       this._subMap = { '.btw-dot': new MockNode('span'), '.btw-status': new MockNode('span'), '.btw-body': new MockNode('div'), '.btw-close': new MockNode('button') };
     }
@@ -307,7 +307,13 @@ function sendWs() {{ return true; }}
 state.currentProfile = 'codex'; state.currentSessionId = 's1';
 renderAllItems([{{ id: 'm1', type: 'assistant', text: 'hello' }}]);
 createBtwCard('btw_1', 'why?');
+const oldLocalCtrl = appendLocalInfoCard('/quota', '<p>stale</p>', {{ loading: true }});
 const localCtrl = appendLocalInfoCard('/quota', '<p>loading</p>', {{ loading: true }});
+const usageCtrl = appendLocalInfoCard('/usage · 会话用量与状态', '<p>usage</p>', {{ cardKey: 'usage' }});
+const syncBeforeStale = syncScrollBtnCalls;
+oldLocalCtrl.setContent('<div>stale replaced</div>', {{ loading: false }});
+const replacedCardNoop = oldLocalCtrl.bodyEl.innerHTML === '<p>stale</p>' && !oldLocalCtrl.card.isConnected && !ephemeralCards.has(oldLocalCtrl.card.dataset.localCardId) && syncScrollBtnCalls === syncBeforeStale;
+const s1QuotaCount = els.chatList.querySelectorAll('[data-local-card-id]').filter((n) => n.dataset.localCardKey === 'quota').length;
 const localHasItemId = localCtrl.card.dataset.itemId !== undefined;
 const mountedInS1 = els.chatList.querySelectorAll('[data-ephemeral-card]').length;
 
@@ -326,6 +332,11 @@ localCtrl.setContent('<div>quota ok</div>', {{ loading: false }});
 const syncCallsDelta = syncScrollBtnCalls - syncBeforeBg;
 const mountedInS2AfterBg = els.chatList.querySelectorAll('[data-ephemeral-card]').length;
 
+const s2QuotaCtrl = appendLocalInfoCard('/quota', '<p>s2 quota</p>', {{ cardKey: 'quota' }});
+const s1QuotaKeptAcrossSessions = ephemeralCards.has(localCtrl.card.dataset.localCardId);
+s2QuotaCtrl.card.querySelector('.local-card-close').click();
+const s2EmptyAfterClose = !els.emptyState.classList.contains('hidden') && !ephemeralCards.has(s2QuotaCtrl.card.dataset.localCardId);
+
 state.currentProfile = 'agy'; state.currentSessionId = 'a1';
 renderAllItems([{{ id: 'a_m1', type: 'assistant', text: 'agy' }}]);
 const mountedInAgy = els.chatList.querySelectorAll('[data-ephemeral-card]').length;
@@ -337,28 +348,37 @@ const localHtmlAfterReturn = localCtrl.bodyEl.innerHTML;
 
 state.items = [];
 els.chatList.querySelectorAll('[data-item-id]').forEach((n) => n.remove());
-localCtrl.card.remove(); ephemeralCards.delete(localCtrl.card.dataset.localCardId);
+localCtrl.card.querySelector('.local-card-close').click();
+localCtrl.setContent('<div>after close</div>', {{ loading: false }});
+const closedLocalNoop = localCtrl.bodyEl.innerHTML === '<div>quota ok</div>' && !ephemeralCards.has(localCtrl.card.dataset.localCardId);
+usageCtrl.card.querySelector('.local-card-close').click();
 btwCards.get('btw_1').card.querySelector('.btw-close').click();
 const emptyRestoredAfterClose = !els.emptyState.classList.contains('hidden');
 
 print(JSON.stringify({{
-  localHasItemId, mountedInS1, cachedFragmentHasEphemeral, mountedInS2, s2EmptyVisible,
-  syncCallsDelta, mountedInS2AfterBg, mountedInAgy, mountedBackInS1,
-  btwHtmlAfterReturn, localHtmlAfterReturn, emptyRestoredAfterClose,
+  localHasItemId, replacedCardNoop, s1QuotaCount, mountedInS1, cachedFragmentHasEphemeral,
+  mountedInS2, s2EmptyVisible, syncCallsDelta, mountedInS2AfterBg, s1QuotaKeptAcrossSessions,
+  s2EmptyAfterClose, mountedInAgy, mountedBackInS1, btwHtmlAfterReturn, localHtmlAfterReturn,
+  closedLocalNoop, emptyRestoredAfterClose,
 }}));
 """
         out = self._run_jsc(harness)
         self.assertFalse(out["localHasItemId"])
-        self.assertEqual(out["mountedInS1"], 2)
+        self.assertTrue(out["replacedCardNoop"])
+        self.assertEqual(out["s1QuotaCount"], 1)
+        self.assertEqual(out["mountedInS1"], 3)
         self.assertFalse(out["cachedFragmentHasEphemeral"])
         self.assertEqual(out["mountedInS2"], 0)
         self.assertTrue(out["s2EmptyVisible"])
         self.assertEqual(out["syncCallsDelta"], 0)
         self.assertEqual(out["mountedInS2AfterBg"], 0)
+        self.assertTrue(out["s1QuotaKeptAcrossSessions"])
+        self.assertTrue(out["s2EmptyAfterClose"])
         self.assertEqual(out["mountedInAgy"], 0)
-        self.assertEqual(out["mountedBackInS1"], 2)
+        self.assertEqual(out["mountedBackInS1"], 3)
         self.assertEqual(out["btwHtmlAfterReturn"], "<md>answer done</md>")
         self.assertEqual(out["localHtmlAfterReturn"], "<div>quota ok</div>")
+        self.assertTrue(out["closedLocalNoop"])
         self.assertTrue(out["emptyRestoredAfterClose"])
 
     def test_ws_switch_barriers_and_tail_merge_guards(self):

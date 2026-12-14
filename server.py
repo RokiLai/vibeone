@@ -29,6 +29,7 @@ from vibeone.auth_http import (
     verify_ws_origin,
 )
 from vibeone.engines import ProfileManagerPool
+from vibeone.muse_relay import send_muse_signal_to_relay
 from vibeone.push import WebPushManager
 from vibeone.relay_client import RelayBridgeClient
 from vibeone.restart import _spawn_launchd_restart, make_deferred_restart_trigger
@@ -55,6 +56,7 @@ from vibeone.routes.git_diff import (
     _validate_repo_rel_path,
     build_git_diff_router,
 )
+from vibeone.routes.muse import build_muse_router
 from vibeone.routes.profiles import build_profiles_router
 from vibeone.routes.relay import build_relay_router
 from vibeone.routes.sessions import build_sessions_router
@@ -138,6 +140,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="VibeOne", lifespan=lifespan)
+muse_manager = manager.get_muse_manager()
+app.state.muse_manager = muse_manager
 relay_bridge: Optional[RelayBridgeClient] = (
     RelayBridgeClient(
         app=app,
@@ -149,6 +153,7 @@ relay_bridge: Optional[RelayBridgeClient] = (
     if config.VIBEONE_RELAY_URL
     else None
 )
+muse_manager.register_signal_hook(lambda ver: send_muse_signal_to_relay(relay_bridge, ver))
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 _DEFAULT_CSP = (
@@ -254,3 +259,9 @@ _relay_router, _relay_handlers = build_relay_router(
 )
 app.include_router(_relay_router)
 globals().update(_relay_handlers)
+
+_muse_router, _muse_handlers = build_muse_router(
+    get_muse_manager=lambda: manager.get_muse_manager(),
+)
+app.include_router(_muse_router)
+globals().update(_muse_handlers)
