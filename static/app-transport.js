@@ -1,6 +1,8 @@
     // =========================================================================
     // Unified Frontend Transport Abstraction (Direct HTTP/WS + Pluggable Relay)
     // =========================================================================
+    const createTransportWebSocket = url => new WebSocket(url);
+
     const VibeTransport = (() => {
       const STORAGE_KEY = 'vibeone_transport_v1';
       const IDB_NAME = 'vibeone_kv_v1';
@@ -241,7 +243,7 @@
 
       function directOpenSocket(pathOrQuery) {
         const url = resolveWsUrl(pathOrQuery);
-        return new WebSocket(url);
+        return createTransportWebSocket(url);
       }
 
       function apiFetch(path, init = {}) {

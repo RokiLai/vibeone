@@ -64,8 +64,8 @@
     }
 
     // =========================================================================
-    // Remote Typing / Thinking Indicator (placed outside #chat-list so it never
-    // splits consecutive .process-group thought/tool cards)
+    // Remote Typing / Thinking Indicator (inside #chat-list right below latest
+    // message; skipped by getOrCreateProcessGroup so it never splits groups)
     // =========================================================================
     function renderTypingIndicator(text) {
       const clean = typeof text === 'string' ? text.trim() : '';
@@ -80,18 +80,26 @@
       if (!el) {
         el = document.createElement('div');
         el.id = 'muse-typing-indicator';
-        el.className = 'max-w-3xl mx-auto -mt-3 pb-4';
+        el.className = 'muse-typing-row';
         el.innerHTML =
-          '<div class="muse-typing-row">' +
-          '<span class="muse-typing-dot" aria-hidden="true"></span>' +
-          '<span class="muse-typing-text truncate"></span>' +
-          '</div>';
-        list.insertAdjacentElement('afterend', el);
-      } else if (el.parentElement !== list.parentElement || list.nextElementSibling !== el) {
-        list.insertAdjacentElement('afterend', el);
+          '<span class="muse-typing-dots" aria-hidden="true">' +
+          '<span class="muse-typing-dot"></span>' +
+          '<span class="muse-typing-dot"></span>' +
+          '<span class="muse-typing-dot"></span>' +
+          '</span>' +
+          '<span class="muse-typing-text truncate"></span>';
+        list.appendChild(el);
+      } else if (el.parentElement !== list || list.lastElementChild !== el) {
+        list.appendChild(el);
       }
       const lbl = el.querySelector('.muse-typing-text');
       if (lbl) lbl.textContent = clean;
       if (els.emptyState) els.emptyState.classList.add('hidden');
-      if (state.autoScroll && typeof scrollToBottom === 'function') scrollToBottom(false);
+    }
+
+    function keepTypingIndicatorAtBottom() {
+      const el = document.getElementById('muse-typing-indicator');
+      if (el && els.chatList && el.parentElement === els.chatList && els.chatList.lastElementChild !== el) {
+        els.chatList.appendChild(el);
+      }
     }

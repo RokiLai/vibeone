@@ -196,7 +196,7 @@
           const sid = orig.get('session') || orig.get('session_id');
           if (sid) q.set('session_id', sid);
         }
-        return new WebSocket(`${getRelayWsBase()}/relay/muse/ws?${q.toString()}`);
+        return createTransportWebSocket(`${getRelayWsBase()}/relay/muse/ws?${q.toString()}`);
       }
 
       function resolveAssetUrl(path) {

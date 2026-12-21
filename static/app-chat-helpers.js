@@ -15,7 +15,8 @@
 
     function getOrCreateProcessGroup(isLive = false, container = els.chatList) {
       const target = container || els.chatList;
-      const last = target.lastElementChild;
+      let last = target.lastElementChild;
+      if (last && last.id === 'muse-typing-indicator') last = last.previousElementSibling;
       if (last && last.classList && last.classList.contains('process-group')) {
         if (isLive && last.dataset.live !== '1') {
           last.dataset.live = '1';

@@ -156,7 +156,10 @@ sys.exit(0)
         fake_agy = self._make_fake_cli(
             "fake_agy.py",
             """
-import sys
+import os, sys
+if os.environ.get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") != "1":
+    print("Missing AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1", flush=True)
+    sys.exit(2)
 print("Open this link in a browser to log in with Google:", flush=True)
 print("  https://accounts.google.com/o/oauth2/auth?state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback", flush=True)
 print("Then paste the authorization code:", flush=True)
@@ -287,6 +290,33 @@ sys.exit(0)
             self.assertEqual(res_codex["backend"], "codex")
             self.assertFalse(codex_test.exists())
             self.assertTrue((real_skills / "demo.txt").is_file())
+
+    async def test_agy_default_profile_login_keeps_keychain_when_no_token_file(self):
+        fake_agy = self._make_fake_cli(
+            "fake_agy_default.py",
+            """
+import os, sys
+if "AGY_CLI_FORCE_FILE_TOKEN_STORAGE" in os.environ:
+    print("Unexpected AGY_CLI_FORCE_FILE_TOKEN_STORAGE", flush=True)
+    sys.exit(2)
+print("https://accounts.google.com/o/oauth2/auth?state=def", flush=True)
+line = sys.stdin.readline().strip()
+sys.exit(0 if line == "ok-code" else 1)
+""",
+        )
+        pool = mock.MagicMock()
+        pool.reload_profile = mock.AsyncMock(return_value={"ok": True, "email": "main@example.com"})
+        mgr = ProfileAuthFlowManager(pool)
+
+        with mock.patch.dict(os.environ, {"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"}, clear=False), \
+             mock.patch.object(config, "AGY_PROFILES_DIR", self.profiles_dir), \
+             mock.patch.object(config, "REAL_HOME", self.tmp_path), \
+             mock.patch.object(config, "resolve_agy_binary", return_value=fake_agy):
+            started = await mgr.start_login("agy")
+            self.assertEqual(started["status"], "awaiting_user")
+            after_submit = await mgr.submit_code(started["flow_id"], "ok-code")
+            self.assertEqual(after_submit["status"], "succeeded")
+            pool.reload_profile.assert_awaited_once_with("agy", force=True)
 
 
 if __name__ == "__main__":

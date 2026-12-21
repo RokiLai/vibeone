@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, Request, WebSocket
 from fastapi.middleware.gzip import GZipMiddleware
 
 from vibeone import auth_http, config, passkey, quota, restart
+from vibeone.event_loop_monitor import monitor_event_loop
 from vibeone.auth_flow import ProfileAuthFlowManager
 from vibeone.auth_http import (
     _AUTH_FAILURES,
@@ -126,17 +127,18 @@ config.register_deferred_restart_hook(maybe_trigger_deferred_restart)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    manager.schedule_prewarm()
-    manager.start_binary_watcher()
-    asyncio.create_task(asyncio.to_thread(cleanup_orphan_uploads))
-    if relay_bridge is not None:
-        app.state.relay_bridge = relay_bridge
-        relay_bridge.start()
-    yield
-    if relay_bridge is not None:
-        await relay_bridge.stop()
-    await auth_flow_manager.shutdown()
-    await manager.stop()
+    with monitor_event_loop(config.logger):
+        manager.schedule_prewarm()
+        manager.start_binary_watcher()
+        asyncio.create_task(asyncio.to_thread(cleanup_orphan_uploads))
+        if relay_bridge is not None:
+            app.state.relay_bridge = relay_bridge
+            relay_bridge.start()
+        yield
+        if relay_bridge is not None:
+            await relay_bridge.stop()
+        await auth_flow_manager.shutdown()
+        await manager.stop()
 
 
 app = FastAPI(title="VibeOne", lifespan=lifespan)

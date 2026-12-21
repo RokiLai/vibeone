@@ -467,14 +467,20 @@
       .header-actions-menu .header-action-btn.hidden { display: none; }
     }
 
-    /* Minimal remote thinking / typing indicator */
-    .muse-typing-row { display: inline-flex; align-items: center; gap: 0.55rem; padding: 0.35rem 0.25rem; max-width: 100%; }
-    .muse-typing-dot { width: 6px; height: 6px; border-radius: 9999px; background: #94a3b8; flex-shrink: 0; animation: museDotPulse 1.8s ease-in-out infinite; }
-    .muse-typing-text {
-      font-size: 13px; line-height: 1.4; letter-spacing: 0.01em;
-      background: linear-gradient(90deg, rgba(148,163,184,0.58) 0%, rgba(226,232,240,0.95) 50%, rgba(148,163,184,0.58) 100%);
-      background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
-      animation: museTextShimmer 2.2s linear infinite;
+    /* Muse loading bubble (matches VibeOne card surface with smooth 3-dot wave) */
+    .muse-typing-row {
+      display: inline-flex; align-items: center; gap: 0.6rem;
+      padding: 0.6rem 0.9rem; max-width: 85%;
+      border-radius: 1rem 1rem 1rem 0.35rem;
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      background: rgba(20, 27, 42, 0.92);
     }
-    @keyframes museDotPulse { 0%, 100% { opacity: 0.35; transform: scale(0.88); } 50% { opacity: 0.95; transform: scale(1.12); } }
-    @keyframes museTextShimmer { 0% { background-position: 100% 0; } 100% { background-position: -120% 0; } }
+    .muse-typing-dots { display: inline-flex; align-items: center; gap: 0.28rem; flex-shrink: 0; }
+    .muse-typing-dot {
+      width: 6px; height: 6px; border-radius: 9999px; background: #94a3b8;
+      animation: museDotWave 1.4s ease-in-out infinite;
+    }
+    .muse-typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .muse-typing-dot:nth-child(3) { animation-delay: 0.4s; }
+    .muse-typing-text { font-size: 13px; line-height: 1.4; color: #94a3b8; }
+    @keyframes museDotWave { 0%, 80%, 100% { opacity: 0.28; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1.05); } }

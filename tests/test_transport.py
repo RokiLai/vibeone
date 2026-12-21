@@ -19,6 +19,45 @@ def _find_jsc() -> str:
 
 
 class TransportAbstractionTest(unittest.TestCase):
+    def test_muse_socket_uses_relay_endpoint_and_preserves_query(self):
+        jsc = _find_jsc()
+        if not jsc:
+            self.skipTest("JavaScriptCore (jsc) not available")
+        scripts = [(ROOT / "static" / name).read_text(encoding="utf-8")
+                   for name in ("app-transport.js", "app-muse-relay.js")]
+        harness = """
+const store = new Map();
+const window = {localStorage: {
+  getItem: key => store.get(key),
+  setItem: (key, value) => store.set(key, value)
+}};
+class WebSocket { constructor(url) { this.url = url; } }
+class URLSearchParams extends Map {
+  constructor(query) {
+    super(query ? query.split('&').map(pair => pair.split('=').map(decodeURIComponent)) : []);
+  }
+  toString() {
+    return Array.from(this, pair => pair.map(encodeURIComponent).join('=')).join('&');
+  }
+}
+""" + "\n".join(scripts) + """
+VibeTransport.setConfig({mode: 'relay', relayUrl: 'https://relay.example/'});
+VibeTransport.registerDriver('relay', {openSocket: () => 'host'});
+VibeRelayMuse.saveToken('test+&');
+const muse = VibeTransport.openSocket('?profile=muse&session=a%2Fb&extra=1');
+const host = VibeTransport.openSocket('?profile=codex');
+VibeTransport.setConfig({mode: 'direct', baseUrl: 'http://localhost:8766'});
+const direct = VibeTransport.openSocket('?profile=muse');
+print(JSON.stringify([muse.url, host, direct.url]));
+"""
+        result = subprocess.run([jsc, "-e", harness], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [
+            "wss://relay.example/relay/muse/ws?token=test%2B%26&session_id=a%2Fb",
+            "host",
+            "ws://localhost:8766/ws?profile=muse",
+        ])
+
     def test_no_raw_fetch_or_websocket_calls_outside_transport_module(self):
         static_dir = ROOT / "static"
         raw_fetch_re = re.compile(r"(?<![.\w])fetch\s*\(")

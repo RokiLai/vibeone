@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import config
@@ -116,13 +117,20 @@ class ProfileAuthFlowManager:
             self._flows.pop(f.flow_id, None)
 
     @staticmethod
-    def _build_env_for_home(home_dir: str, codex_home: Optional[str] = None) -> Dict[str, str]:
+    def _build_env_for_home(
+        home_dir: str, codex_home: Optional[str] = None, *, force_file_token_storage: Optional[bool] = None
+    ) -> Dict[str, str]:
         env = dict(os.environ)
         env["HOME"] = home_dir
+        env["USER_REAL_HOME"] = str(config.REAL_HOME)
         env["NO_COLOR"] = "1"
         env["CLICOLOR"] = "0"
         if codex_home:
             env["CODEX_HOME"] = codex_home
+        if force_file_token_storage is True:
+            env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "1"
+        elif force_file_token_storage is False:
+            env.pop("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", None)
         return env
 
     async def _terminate_proc(self, proc: Optional[asyncio.subprocess.Process]) -> None:
@@ -385,7 +393,9 @@ class ProfileAuthFlowManager:
         agy_bin: str,
         home_dir: str,
     ) -> None:
-        env = self._build_env_for_home(home_dir)
+        is_real_home = Path(home_dir).resolve() == config.REAL_HOME.resolve()
+        force_file = not (is_real_home and not config.get_profile_token_file(flow.profile).is_file())
+        env = self._build_env_for_home(home_dir, force_file_token_storage=force_file)
         try:
             proc = await asyncio.create_subprocess_exec(
                 agy_bin,

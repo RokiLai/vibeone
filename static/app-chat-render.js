@@ -470,6 +470,7 @@
       }
 
       if (!bulk) {
+        if (typeof keepTypingIndicatorAtBottom === 'function') keepTypingIndicatorAtBottom();
         if (item.type === 'user' && state.pendingPinUserMsg && node) {
           state.pendingPinUserMsg = false;
           if (typeof pinUserMessageToTop === 'function') pinUserMessageToTop(node);
