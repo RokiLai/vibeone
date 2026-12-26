@@ -369,7 +369,7 @@
         if (!rawSrc || rawSrc.startsWith('#') || rawSrc.startsWith('//') || /^(https?|data|blob):/i.test(rawSrc)) {
           return;
         }
-        if (/^\/(?:api\/fs\/file\/raw|uploads|static|vendor|icon|favicon|apple-touch-icon)(?:[/?#]|$)/i.test(rawSrc)) {
+        if (/^\/(?:api\/fs\/file\/raw|relay\/muse\/uploads|uploads|static|vendor|icon|favicon|apple-touch-icon)(?:[/?#]|$)/i.test(rawSrc)) {
           return;
         }
         const parsed = typeof parseLocalFileHref === 'function' ? parseLocalFileHref(rawSrc) : null;

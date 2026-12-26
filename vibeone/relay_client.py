@@ -451,7 +451,7 @@ class RelayBridgeClient:
                     self.relay_url,
                     ping_interval=25,
                     ping_timeout=25,
-                    max_size=16 * 1024 * 1024,
+                    max_size=32 * 1024 * 1024,
                 ) as ws:
                     self._active_ws = ws
                     backoff = 1.0

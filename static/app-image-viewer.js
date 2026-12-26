@@ -44,6 +44,15 @@
         typeof VibeTransport !== 'undefined' &&
         VibeTransport.getMode() === 'relay' &&
         typeof rawUrl === 'string' &&
+        rawUrl.startsWith('/relay/muse/uploads/') &&
+        typeof VibeRelayMuse !== 'undefined' &&
+        VibeRelayMuse.resolveAssetUrl
+      ) {
+        els.imageModalImg.src = VibeRelayMuse.resolveAssetUrl(rawUrl) || rawUrl;
+      } else if (
+        typeof VibeTransport !== 'undefined' &&
+        VibeTransport.getMode() === 'relay' &&
+        typeof rawUrl === 'string' &&
         (rawUrl.startsWith('/uploads/') || rawUrl.startsWith('/api/fs/file/raw'))
       ) {
         els.imageModalImg.src = '';
@@ -244,10 +253,14 @@
     els.chatList.addEventListener('click', (e) => {
       const img = e.target.closest('.md-body img');
       if (img) {
-        const src = img.dataset.relayOrigSrc || img.getAttribute('src') || img.src;
-        if (src) {
+        const body = img.closest('.md-body');
+        const allImgs = body ? Array.from(body.querySelectorAll('img')) : [img];
+        const urls = allImgs.map((el) => el.dataset.relayOrigSrc || el.getAttribute('src') || el.src).filter(Boolean);
+        const curSrc = img.dataset.relayOrigSrc || img.getAttribute('src') || img.src;
+        const idx = Math.max(0, urls.indexOf(curSrc));
+        if (urls.length) {
           e.preventDefault();
-          openImageModal([src], 0);
+          openImageModal(urls, idx);
         }
       }
     });

@@ -166,7 +166,7 @@
 
       function isRelayProtectedAssetSrc(rawSrc) {
         const s = String(rawSrc || '');
-        return s.startsWith('/uploads/') || s.startsWith('/api/fs/file/raw');
+        return s.startsWith('/uploads/') || s.startsWith('/api/fs/file/raw') || s.startsWith('/relay/muse/uploads/');
       }
 
       function hydrateSingleImage(img) {
@@ -177,6 +177,11 @@
         if (img.dataset.relayHydrated === rawSrc) return;
         img.dataset.relayOrigSrc = rawSrc;
         img.dataset.relayHydrated = rawSrc;
+        if (rawSrc.startsWith('/relay/muse/uploads/') && typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.resolveAssetUrl) {
+          const resolved = VibeRelayMuse.resolveAssetUrl(rawSrc);
+          if (resolved) img.src = resolved;
+          return;
+        }
         VibeTransport.fetchAssetBlobUrl(rawSrc)
           .then((blobUrl) => {
             if (img.dataset.relayOrigSrc === rawSrc) img.src = blobUrl;
