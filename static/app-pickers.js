@@ -253,6 +253,7 @@
         state.currentProfile = s.current_profile;
         state.currentProfileEmail = s.current_profile_email || '';
         renderProfileHeader();
+        renderProfileList();
         if (changed) {
           resetFullTextSearchState({ retrigger: true });
           loadProfiles();

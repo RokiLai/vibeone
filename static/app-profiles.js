@@ -9,9 +9,13 @@
       const box = $('profile-list');
       if (!box) return;
       const list = Array.isArray(state.profiles) ? state.profiles : [];
+      const curProfile =
+        state.currentProfile === 'default' && !list.some((item) => item && item.name === 'default')
+          ? 'agy'
+          : state.currentProfile;
       const rows = list
         .map((p) => {
-          const isCur = Boolean(p.is_current || p.name === state.currentProfile);
+          const isCur = curProfile ? p.name === curProfile : Boolean(p.is_current);
           const logged = Boolean(p.logged_in);
           const isSwitching = state.switchingProfile === p.name;
           const isReloading = state.reloadingProfile === p.name;
@@ -140,11 +144,14 @@
     }
 
     let _profilesLoadInFlight = null;
+    let _profilesLoadProfile = '';
     async function loadProfiles() {
-      if (_profilesLoadInFlight) return _profilesLoadInFlight;
-      _profilesLoadInFlight = (async () => {
+      const reqProfile = state.currentProfile || '';
+      if (_profilesLoadInFlight && _profilesLoadProfile === reqProfile) return _profilesLoadInFlight;
+      _profilesLoadProfile = reqProfile;
+      const promise = (async () => {
         try {
-          const qs = state.currentProfile ? `?profile=${encodeURIComponent(state.currentProfile)}` : '';
+          const qs = reqProfile ? `?profile=${encodeURIComponent(reqProfile)}` : '';
           const res = await apiFetch(`/api/profiles${qs}`, { credentials: 'same-origin' });
           let list = [];
           let serverCur = '';
@@ -169,18 +176,30 @@
               });
             }
           }
-          state.profiles = list;
           if (!state.currentProfile && serverCur) state.currentProfile = serverCur;
+          const activeName = state.currentProfile || serverCur;
+          if (activeName) {
+            const hasExact = list.some((p) => p && p.name === activeName);
+            const normalizedActive = activeName === 'default' && !hasExact ? 'agy' : activeName;
+            list.forEach((p) => {
+              if (p) p.is_current = p.name === normalizedActive;
+            });
+          }
+          state.profiles = list;
           const curObj = state.profiles.find((p) => p.name === state.currentProfile);
           if (curObj) state.currentProfileEmail = curObj.email || '';
           renderProfileHeader();
           renderProfileList();
         } catch {}
         finally {
-          _profilesLoadInFlight = null;
+          if (_profilesLoadInFlight === promise) {
+            _profilesLoadInFlight = null;
+            _profilesLoadProfile = '';
+          }
         }
       })();
-      return _profilesLoadInFlight;
+      _profilesLoadInFlight = promise;
+      return promise;
     }
 
     function _snapshotCurrentProfileCache() {
@@ -209,6 +228,11 @@
     function _applyOptimisticProfileView(targetName, targetEmail) {
       state.currentProfile = targetName;
       state.currentProfileEmail = targetEmail || '';
+      if (Array.isArray(state.profiles)) {
+        state.profiles.forEach((p) => {
+          if (p) p.is_current = p.name === targetName;
+        });
+      }
       const cachedList = state.sessionsByProfile ? state.sessionsByProfile.get(targetName) : null;
       state.sessionsLoaded = Boolean(cachedList);
       state.sessionsCache = cachedList ? cachedList.sessions : [];
