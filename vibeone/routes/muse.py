@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from .. import config
+from ..muse_outbound import MuseValidationError, parse_outbound_payload
 from ..muse_store import (
     DEFAULT_LEASE_SECONDS,
     MAX_CLAIM_LIMIT,
@@ -295,6 +296,30 @@ def build_muse_router(
             return muse_error(409, "conflict", str(exc))
         return {"ok": True}
 
+    @router.post("/outbound")
+    async def muse_outbound(request: Request):
+        auth_err = _verify_auth(request)
+        if auth_err is not None:
+            return auth_err
+        body, parse_err = await _parse_json_body(request)
+        if parse_err is not None:
+            return parse_err
+        assert body is not None
+
+        try:
+            parsed = parse_outbound_payload(body)
+        except MuseValidationError as exc:
+            return muse_error(422, "validation", str(exc))
+
+        mgr = get_muse_manager()
+        try:
+            payload, deduplicated = await mgr.handle_muse_outbound(parsed)
+        except MuseNotFoundError as exc:
+            return muse_error(404, "not_found", str(exc))
+        except MuseConflictError as exc:
+            return muse_error(409, "conflict", str(exc))
+        return JSONResponse(status_code=200 if deduplicated else 201, content=payload)
+
     @router.get("/attachments/{att_id}")
     async def muse_download_attachment(att_id: str, request: Request):
         auth_err = _verify_auth(request)
@@ -327,5 +352,6 @@ def build_muse_router(
         "muse_reply": muse_reply,
         "muse_progress": muse_progress,
         "muse_typing": muse_typing,
+        "muse_outbound": muse_outbound,
         "muse_download_attachment": muse_download_attachment,
     }

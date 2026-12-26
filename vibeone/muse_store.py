@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from .muse_outbound import MuseOutboundStoreMixin, OUTBOUND_SCHEMA_SQL
+
 DEFAULT_LEASE_SECONDS = 30 * 60
 MAX_USER_CONTENT_CHARS = 32000
 MAX_REPLY_CONTENT_CHARS = 64000
@@ -94,7 +96,7 @@ class MuseConflictError(RuntimeError):
     """Raised when claim_id mismatches or message is already finalized."""
 
 
-class MuseStore:
+class MuseStore(MuseOutboundStoreMixin):
     """Atomic SQLite store for Muse signal versions, message queue, leases, and attachments."""
 
     def __init__(self, db_path: Path):
@@ -107,7 +109,7 @@ class MuseStore:
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                for stmt in _SCHEMA_SQL:
+                for stmt in _SCHEMA_SQL + OUTBOUND_SCHEMA_SQL:
                     self._conn.execute(stmt)
                 self._conn.execute("COMMIT")
             except Exception:

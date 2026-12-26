@@ -245,6 +245,7 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         if not clean:
             return
         self.muse_store.cancel_thread_messages(clean)
+        self.muse_store.delete_thread_key_for_thread(clean)
         self._runtimes.pop(clean, None)
         self.store.delete_session(clean)
         if self.session_id == clean:

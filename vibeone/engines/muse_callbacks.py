@@ -3,10 +3,16 @@
 import asyncio
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .. import config
-from ..muse_store import MAX_HISTORY_ITEMS, format_iso_utc
+from ..muse_outbound import resolve_inline_attachments, write_outbound_attachments
+from ..muse_store import (
+    MAX_HISTORY_ITEMS,
+    MuseConflictError,
+    MuseNotFoundError,
+    format_iso_utc,
+)
 
 
 class MuseCallbacksMixin:
@@ -144,6 +150,150 @@ class MuseCallbacksMixin:
             self._push_tasks.add(task)
             task.add_done_callback(self._push_tasks.discard)
         return False
+
+    async def handle_muse_outbound(self, parsed: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+        """Handle Muse proactive outbound message (POST /api/muse/v1/outbound)."""
+        idempotency_key = parsed["idempotency_key"]
+        content_hash = parsed["content_hash"]
+        req_thread_id = parsed["thread_id"]
+        req_thread_key = parsed["thread_key"]
+        req_title = parsed["title"]
+        content = parsed["content"]
+        parsed_atts = parsed["attachments"]
+        metadata_json = parsed["metadata_json"]
+        notify = bool(parsed["notify"])
+
+        # Fast-path read check to avoid writing files on replay/conflict/404
+        existing = self.muse_store.lookup_outbound_idempotency(idempotency_key)
+        if existing is not None:
+            if str(existing["content_hash"]) == content_hash:
+                return (
+                    {
+                        "ok": True,
+                        "message_id": str(existing["message_id"]),
+                        "thread_id": str(existing["thread_id"]),
+                        "created_at": format_iso_utc(float(existing["created_at"])),
+                        "deduplicated": True,
+                    },
+                    True,
+                )
+            raise MuseConflictError("idempotency_key already exists with different content")
+
+        def _session_exists(tid: str) -> bool:
+            sess = self.store.get_session(tid)
+            if not sess:
+                return False
+            prof = str(sess.get("profile") or "")
+            return not prof or prof == self.current_profile
+
+        if req_thread_id is not None and not _session_exists(req_thread_id):
+            raise MuseNotFoundError(f"thread not found: {req_thread_id}")
+
+        att_records, written_paths = write_outbound_attachments(config.UPLOADS_DIR, parsed_atts)
+        assistant_item_id = f"muse_{uuid.uuid4().hex[:12]}"
+        now = time.time()
+        try:
+            rec, deduplicated, created_thread = self.muse_store.record_outbound_message(
+                idempotency_key=idempotency_key,
+                content_hash=content_hash,
+                thread_key=req_thread_key,
+                thread_id=req_thread_id,
+                content=content,
+                assistant_item_id=assistant_item_id,
+                attachments=att_records,
+                metadata_json=metadata_json,
+                session_exists=_session_exists,
+                now=now,
+            )
+        except Exception:
+            for p in written_paths:
+                p.unlink(missing_ok=True)
+            raise
+
+        if deduplicated:
+            for p in written_paths:
+                p.unlink(missing_ok=True)
+            return (
+                {
+                    "ok": True,
+                    "message_id": rec["message_id"],
+                    "thread_id": rec["thread_id"],
+                    "created_at": format_iso_utc(float(rec["created_at"])),
+                    "deduplicated": True,
+                },
+                True,
+            )
+
+        thread_id = rec["thread_id"]
+        created_ts = float(rec["created_at"])
+        general_dir = config.ensure_general_workdir()
+        initial_title = req_title if (created_thread and req_title) else None
+        rt = self._get_or_create_runtime(
+            thread_id,
+            workdir=general_dir,
+            title=initial_title if created_thread else None,
+        )
+        rt.loaded_in_acp = True
+        if created_thread:
+            if req_title:
+                rt.title = req_title
+                self.muse_store.claim_thread_title_slot(thread_id)
+            elif not rt.title:
+                rt.title = "新会话"
+
+        rendered_text, top_atts = resolve_inline_attachments(
+            content, att_records, url_prefix="/uploads/"
+        )
+        item: Dict[str, Any] = {
+            "id": assistant_item_id,
+            "type": "assistant",
+            "text": rendered_text,
+            "ts": created_ts,
+        }
+        if top_atts:
+            item["images"] = [
+                {
+                    "url": f"/uploads/{att['storage_name']}",
+                    "filename": att["storage_name"],
+                    "orig_name": att["filename"],
+                    "alt": att["filename"],
+                }
+                for att in top_atts
+            ]
+        rt.items.append(item)
+        rt.items_by_id[assistant_item_id] = item
+        self.store.upsert_item(thread_id, item)
+        self.store.upsert_session(
+            thread_id, general_dir, rt.title, updated_at=created_ts, touch=True, profile=self.current_profile
+        )
+
+        await self.broadcast({"type": "item_upsert", "data": item}, sid=thread_id)
+        await self.broadcast({"type": "sessions_changed"})
+
+        if notify and self.push is not None and not self._has_visible_viewer(thread_id):
+            preview = content.replace("\n", " ").strip()[:100]
+            push_title = rt.title if rt.title and rt.title != "新会话" else "Muse 消息"
+            task = asyncio.create_task(
+                self.push.send_notification(
+                    title=push_title,
+                    body=preview or "收到一条 Muse 新消息",
+                    session_id=thread_id,
+                    tag=f"muse-{thread_id}",
+                )
+            )
+            self._push_tasks.add(task)
+            task.add_done_callback(self._push_tasks.discard)
+
+        return (
+            {
+                "ok": True,
+                "message_id": rec["message_id"],
+                "thread_id": thread_id,
+                "created_at": format_iso_utc(created_ts),
+                "deduplicated": False,
+            },
+            False,
+        )
 
     def _has_visible_viewer(self, sid: str) -> bool:
         for ws in list(self.clients):
