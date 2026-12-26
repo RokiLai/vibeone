@@ -283,9 +283,23 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin):
             return None
         return self._get_or_create_runtime(self.session_id)
 
+    def _session_belongs_to_other_profile(self, sid: str) -> Optional[str]:
+        clean = str(sid or "").strip()
+        if not clean:
+            return None
+        stored = self.store.get_session(clean)
+        if not stored:
+            return None
+        stored_prof = str(stored.get("profile") or "").strip()
+        if stored_prof and stored_prof != self.current_profile:
+            return stored_prof
+        return None
+
     def can_fast_switch_local(self, sid: str) -> bool:
         clean = str(sid or "").strip()
         if not clean:
+            return False
+        if self._session_belongs_to_other_profile(clean):
             return False
         rt = self._runtimes.get(clean)
         if rt and rt.loaded_in_acp:

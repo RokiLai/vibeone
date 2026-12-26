@@ -228,6 +228,7 @@
           const sent = sendWs({
             type: 'switch_session',
             session_id: s.session_id,
+            profile: s.profile || state.currentProfile || '',
             workdir: s.cwd,
             title: s.title,
           });

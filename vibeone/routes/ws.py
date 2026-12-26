@@ -82,27 +82,20 @@ def build_ws_router(
                 target_profile = str(msg.get("profile") or "").strip()
                 target_sid = str(msg.get("session_id") or "").strip() or None
                 if target_profile:
-                    prev_prof_view, prev_sid_view = manager.get_client_view(ws)
-                    manager.set_client_view(ws, target_profile, None)
                     try:
-                        try:
-                            target_mgr, _ = await manager.ensure_profile_ready(target_profile)
-                            if target_sid:
-                                try:
-                                    target_sid = await target_mgr.switch_session(
-                                        target_sid,
-                                        broadcast_all=False,
-                                        current_sid=None,
-                                        exclude_ws=ws,
-                                    )
-                                except Exception:
-                                    target_sid = target_mgr.session_id
-                            else:
+                        target_mgr, _ = await manager.ensure_profile_ready(target_profile)
+                        if target_sid:
+                            try:
+                                target_sid = await target_mgr.switch_session(
+                                    target_sid,
+                                    broadcast_all=False,
+                                    current_sid=None,
+                                    exclude_ws=ws,
+                                )
+                            except Exception:
                                 target_sid = target_mgr.session_id
-                        except Exception:
-                            if not ws_closed and expected_view_seq == view_seq:
-                                manager.set_client_view(ws, prev_prof_view, prev_sid_view)
-                            raise
+                        else:
+                            target_sid = target_mgr.session_id
                         if ws_closed or expected_view_seq != view_seq:
                             return
                         manager.set_client_view(ws, target_mgr.current_profile, target_sid)
@@ -221,8 +214,19 @@ def build_ws_router(
                 sid = str(msg.get("session_id", "")).strip()
                 workdir = msg.get("workdir")
                 title = msg.get("title")
+                req_profile = str(msg.get("profile") or "").strip()
                 if sid:
                     try:
+                        store_obj = getattr(manager, "store", None)
+                        stored_row = store_obj.get_session(sid) if store_obj is not None else None
+                        owner_profile = str((stored_row or {}).get("profile") or "").strip()
+                        target_profile = owner_profile or req_profile
+                        if target_profile and target_profile != mgr.current_profile:
+                            target_mgr, _ = await manager.ensure_profile_ready(target_profile)
+                            if ws_closed or expected_view_seq != view_seq:
+                                return
+                            mgr = target_mgr
+                            cur_sid = None
                         if hasattr(mgr, "can_fast_switch_local") and mgr.can_fast_switch_local(sid):
                             mgr._get_or_create_runtime(sid, workdir=workdir, title=title)
                             if ws_closed or expected_view_seq != view_seq:
@@ -239,6 +243,7 @@ def build_ws_router(
                         else:
                             # Immediately detach this WS from the previous streaming session
                             # so in-flight deltas from the old session stop arriving while loading.
+                            prev_prof_view, prev_sid_view = manager.get_client_view(ws)
                             manager.set_client_view(ws, mgr.current_profile, sid)
                             try:
                                 loaded_sid = await mgr.switch_session(
@@ -250,8 +255,8 @@ def build_ws_router(
                                     exclude_ws=ws,
                                 )
                             except Exception:
-                                if cur_sid and not ws_closed and expected_view_seq == view_seq:
-                                    manager.set_client_view(ws, mgr.current_profile, cur_sid)
+                                if not ws_closed and expected_view_seq == view_seq:
+                                    manager.set_client_view(ws, prev_prof_view, prev_sid_view)
                                 raise
                             if ws_closed or expected_view_seq != view_seq:
                                 return

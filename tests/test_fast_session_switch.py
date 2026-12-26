@@ -66,3 +66,13 @@ class FastSessionSwitchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(called, [sid])
         self.assertTrue(mgr._runtimes[sid].loaded_in_acp)
         self.assertNotIn(sid, mgr._pending_resume_tasks)
+
+    async def test_cross_profile_session_blocked_from_fast_and_direct_switch(self):
+        agy_mgr = AgyACPManager(self.workdir, self.store, profile="agy")
+        codex_sid = "01a2b352-c15a-7bc3-8552-0ba4e7be1b53"
+        self.store.upsert_session(codex_sid, self.workdir, "Codex Chat", profile="codex")
+        self.store.upsert_item(codex_sid, {"id": "u_1", "type": "user", "text": "hello", "ts": 1.0})
+
+        self.assertFalse(agy_mgr.can_fast_switch_local(codex_sid))
+        with self.assertRaises(ValueError):
+            await agy_mgr.switch_session(codex_sid)

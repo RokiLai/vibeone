@@ -182,6 +182,44 @@ class WsNonBlockingTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(agy_mgr.reset_cancelled.wait(), timeout=1.0)
         self.assertNotIn(ws, pool.clients)
 
+    async def test_switch_session_routes_to_owning_profile_even_after_profile_race(self):
+        agy_mgr = _FakeProfileManager("agy", "s-agy-1")
+        codex_mgr = _FakeProfileManager("codex", "s-codex-1")
+        codex_switched = []
+
+        async def codex_switch(sid, **kwargs):
+            codex_switched.append(sid)
+            codex_mgr.session_id = sid
+            return sid
+
+        codex_mgr.switch_session = codex_switch
+        pool = _FakePool({"agy": agy_mgr, "codex": codex_mgr}, active_profile="agy")
+        pool.store = SimpleNamespace(
+            get_session=lambda sid: {"session_id": sid, "profile": "codex"} if sid == "s-codex-owned" else None
+        )
+
+        _, handlers = build_ws_router(
+            get_manager=lambda: pool,
+            verify_ws_origin_fn=lambda ws: True,
+            verify_ws_auth_fn=lambda ws: True,
+        )
+        ws = _FakeWebSocket()
+        endpoint_task = asyncio.create_task(handlers["websocket_endpoint"](ws))
+
+        await asyncio.sleep(0.02)
+        self.assertEqual(pool.get_client_view(ws), ("agy", "s-agy-1"))
+
+        await ws.incoming.put(json.dumps({"type": "switch_session", "session_id": "s-codex-owned"}))
+        await asyncio.sleep(0.05)
+
+        self.assertEqual(codex_switched, ["s-codex-owned"])
+        self.assertEqual(pool.get_client_view(ws), ("codex", "s-codex-owned"))
+        self.assertEqual(ws.sent[-1]["type"], "snapshot")
+        self.assertEqual(ws.sent[-1]["data"]["profile"], "codex")
+
+        await ws.incoming.put(WebSocketDisconnect(code=1000))
+        await asyncio.wait_for(endpoint_task, timeout=1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

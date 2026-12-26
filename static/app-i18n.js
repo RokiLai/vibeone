@@ -118,6 +118,7 @@
         [/^开始下载:\s*(.+)$/, (_, n) => `Starting download: ${n}`],
         [/^正在下载:\s*(.+)$/, (_, n) => `Downloading: ${n}`],
         [/^下载失败:\s*(.+)$/, (_, e) => `Download failed: ${e}`],
+        [/^会话 (.+) 属于 (.+)，不能在 (.+) 中打开$/, (_, sid, owner, cur) => `Session ${sid} belongs to ${owner} and cannot be opened in ${cur}`],
         [/^下载失败 \(HTTP (\d+)\)$/, (_, c) => `Download failed (HTTP ${c})`],
         [/^(名称|时间|大小) ([↑↓])$/, (_, k, a) => `${({ 名称: 'Name', 时间: 'Modified', 大小: 'Size' })[k] || k} ${a}`],
         [/^文件较大（共 ([^）]+)），仅预览前 ([^）]+) 内容。$/, (_, s, sh) => `Large file (${s} total), showing first ${sh}.`],

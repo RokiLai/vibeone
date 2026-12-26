@@ -288,6 +288,9 @@ class ACPSessionOpsMixin:
         sid = str(session_id or "").strip()
         if not sid:
             raise ValueError("session_id 不能为空")
+        other_prof = self._session_belongs_to_other_profile(sid)
+        if other_prof:
+            raise ValueError(f"会话 {sid[:8]} 属于 {other_prof}，不能在 {self.current_profile} 中打开")
 
         async with self._session_lock:
             # Do NOT cancel background running sessions — switch UI focus while previous session keeps running!
