@@ -24,7 +24,7 @@
       profileLoginState.userCode = flow.user_code || '';
 
       statusBox.classList.remove('hidden');
-      statusText.textContent = flow.error || flow.message || '处理中...';
+      statusText.textContent = flow.error || profileDisplayMessage(flow.message) || '处理中...';
       const inProgress = ['starting', 'awaiting_user', 'submitting', 'reloading'].includes(flow.status);
       spinner.classList.toggle('hidden', !inProgress);
 
@@ -114,7 +114,7 @@
           stopProfileLoginPolling();
           if (flow.status === 'succeeded') {
             await loadProfiles();
-            showToast(flow.message || `账号 ${flow.profile} 登录成功`);
+            showToast(profileDisplayMessage(flow.message) || `账号 ${profileDisplayName(flow.profile)} 登录成功`);
           }
         }
       } catch (_) {
@@ -227,7 +227,7 @@
         return;
       }
 
-      if (titleEl) titleEl.textContent = `账号登录 · ${profile}`;
+      if (titleEl) titleEl.textContent = `账号登录 · ${profileDisplayName(profile)}`;
       if (subEl) {
         subEl.textContent = backend === 'codex'
           ? 'Codex 设备码授权（完成后自动热重载）'
@@ -263,13 +263,12 @@
       const raw = ($('profile-login-new-name')?.value || '').trim();
       const targetBackend = profileLoginState.backend === 'codex' ? 'codex' : 'agy';
       const forbidden = targetBackend === 'codex' ? ['agy', 'default', 'codex'] : ['codex', 'default'];
-      if (!raw || !/^[a-zA-Z0-9_-]+$/.test(raw) || forbidden.includes(raw)) {
-        showToast(
-          targetBackend === 'codex'
-            ? '请输入合法的 Codex 账号名（字母、数字、_ 或 -，不能为 codex/agy/default）'
-            : '请输入合法的 AGY 账号名（字母、数字、_ 或 -，不能为 codex/default）',
-          true
-        );
+      if (forbidden.includes(raw)) {
+        showToast('该账号名已被系统保留，请换一个名称', true);
+        return;
+      }
+      if (!raw || !/^[a-zA-Z0-9_-]+$/.test(raw)) {
+        showToast('账号名称仅支持字母、数字、下划线和短横线', true);
         return;
       }
       if ($('profile-login-title')) $('profile-login-title').textContent = `账号登录 · ${raw}`;
@@ -318,7 +317,7 @@
         if (data.status === 'succeeded') {
           stopProfileLoginPolling();
           await loadProfiles();
-          showToast(data.message || `账号 ${data.profile} 登录成功`);
+          showToast(profileDisplayMessage(data.message) || `账号 ${profileDisplayName(data.profile)} 登录成功`);
         }
       } catch (err) {
         if (btn) btn.disabled = false;

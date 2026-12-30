@@ -66,7 +66,7 @@
             >
               <span class="flex items-center gap-2 min-w-0 flex-1">
                 ${badge}
-                <span class="font-medium shrink-0">${escapeHtml(p.name)}</span>
+                <span class="font-medium shrink-0">${escapeHtml(profileDisplayName(p.name))}</span>
                 ${emailHint}
               </span>
               ${statusLabel}
@@ -133,7 +133,7 @@
       const metaEl = document.getElementById('handoff-source-meta');
       if (metaEl) {
         const dirLabel = _handoffBaseDir(state.currentWorkdir) || '-';
-        metaEl.textContent = `来自 ${state.currentProfile || 'default'} · ${dirLabel}`;
+        metaEl.textContent = `来自 ${profileDisplayName(state.currentProfile)} · ${dirLabel}`;
       }
       const noteEl = document.getElementById('handoff-note-input');
       const previewEl = document.getElementById('handoff-preview-text');
@@ -160,7 +160,7 @@
           _handoffState.selectedProfile = matched.name;
         } else {
           _handoffState.selectedProfile = '';
-          _setHandoffError(`未找到已登录账号「${wanted}」，请在下方选择目标账号`);
+          _setHandoffError(`未找到已登录账号「${profileDisplayName(wanted)}」，请在下方选择目标账号`);
         }
       } else {
         const alt = logged.find((p) => p.name !== state.currentProfile);
@@ -286,7 +286,7 @@
           workdir: data.workdir || '',
           title: data.title || '',
         });
-        showToast(`已交接至 ${data.target_profile}，发送首条消息时将自动注入上下文`);
+        showToast(`已交接至 ${profileDisplayName(data.target_profile)}，发送首条消息时将自动注入上下文`);
       } catch (err) {
         const msg = err.message || '交接失败';
         _setHandoffError(msg);
@@ -352,7 +352,7 @@
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="w-2 h-2 rounded-full ${isInjected ? 'bg-emerald-400' : 'bg-amber-400 animate-soft-pulse'} shrink-0"></span>
-              <span class="text-xs font-semibold text-blue-200 truncate">从 ${escapeHtml(srcProfile)} 交接 · ${escapeHtml(srcTitle)}</span>
+              <span class="text-xs font-semibold text-blue-200 truncate">从 ${escapeHtml(srcProfile === 'default' ? 'agy' : srcProfile)} 交接 · ${escapeHtml(srcTitle)}</span>
               ${statusBadge}
             </div>
             <div class="text-[10px] text-slate-400 mt-0.5 flex items-center gap-2">

@@ -472,11 +472,11 @@
 
         const cardsHtml = accounts
           .map((acc) => {
-            const pname = acc.profile || 'default';
+            const pname = profileDisplayName(acc.profile);
             const titleText = acc.email ? `${pname} · ${acc.email}` : pname;
-            const actionHtml = acc.is_current
+            const actionHtml = !acc.profile ? '' : acc.is_current
               ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">当前使用</span>'
-              : `<button type="button" data-switch-profile="${escapeHtml(pname)}" class="text-[10px] px-2 py-0.5 rounded bg-blue-600/80 hover:bg-blue-500 text-white active:scale-95 transition">切到此号</button>`;
+              : `<button type="button" data-switch-profile="${escapeHtml(acc.profile)}" class="text-[10px] px-2 py-0.5 rounded bg-blue-600/80 hover:bg-blue-500 text-white active:scale-95 transition">切到此号</button>`;
             return `
               <div class="rounded-xl border ${acc.is_current ? 'border-blue-500/40' : 'border-border/70'} bg-surface/60 p-2 space-y-1.5">
                 <div class="flex items-center justify-between gap-2">

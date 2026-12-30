@@ -1,0 +1,18 @@
+task: profile-display-name
+allowed_paths:
+  - changes/profile-display-name.yaml
+  - static/app-profiles.js
+  - static/app-handoff.js
+  - static/app-profile-login.js
+  - static/app-composer-cards.js
+  - static/app-i18n-dict.js
+  - tests/test_profile_display_name.py
+  - web_dist/**
+  - ../vibeone-relay/web_dist/**
+scope: Display legacy default as agy while retaining session, request and account identifiers.
+verification:
+  - scope and dependency checks
+  - JavaScriptCore rendering and syntax checks
+  - full regression tests
+  - diff coverage
+  - direct and Relay build checks

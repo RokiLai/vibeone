@@ -1,8 +1,21 @@
+    // Keep server identifiers intact for requests, session caches and unread counts.
+    function profileDisplayName(name) {
+      return name === 'default' ? 'agy' : (name || '未登录');
+    }
+
+    function profileDisplayMessage(message) {
+      return String(message || '').replace(/(账号[ 「])default(?=[ 」]|\.\.\.|$)/g, '$1agy');
+    }
+
     function renderProfileHeader() {
       const lbl = $('profile-current-label');
       if (!lbl) return;
-      const p = state.currentProfile || 'default';
-      lbl.textContent = state.currentProfileEmail ? `${p} · ${state.currentProfileEmail}` : `账号: ${p}`;
+      const name = state.currentProfile;
+      const unknown = !name || (name === 'default' && !state.currentProfileEmail &&
+        !(state.profiles || []).some((p) => p.name === 'default' || p.name === 'agy'));
+      const label = profileDisplayName(name);
+      lbl.textContent = unknown ? '未登录' : state.currentProfileEmail
+        ? `${label} · ${state.currentProfileEmail}` : `账号: ${label}`;
       if (typeof renderProfileToggleUnreadBadge === 'function') renderProfileToggleUnreadBadge();
     }
 
@@ -68,7 +81,7 @@
               >
                 <span class="min-w-0 truncate flex items-center">
                   ${engineTag}
-                  <span class="font-medium shrink-0">${escapeHtml(p.name)}</span>
+                  <span class="font-medium shrink-0">${escapeHtml(profileDisplayName(p.name))}</span>
                   <span class="text-[10px] opacity-80 ml-1 truncate">${escapeHtml(sub)}</span>
                   ${busyTag}${unreadTag}
                 </span>
@@ -188,7 +201,7 @@
             });
           }
           state.profiles = list;
-          const curObj = state.profiles.find((p) => p.name === state.currentProfile);
+          const curObj = list.find((p) => p.is_current);
           if (curObj) state.currentProfileEmail = curObj.email || '';
           renderProfileHeader();
           renderProfileList();
@@ -282,7 +295,7 @@
         forceReconnectWs('muse_cloud_switch');
         loadSidebarSessions(true);
         loadProfiles();
-        showToast(`已切换账号: ${name}`);
+        showToast(`已切换账号: ${profileDisplayName(name)}`);
         return;
       }
       const canHotWsSwitch = Boolean(
@@ -302,14 +315,14 @@
         }
         loadSidebarSessions(true);
         loadProfiles();
-        showToast(`已切换账号: ${name}`);
+        showToast(`已切换账号: ${profileDisplayName(name)}`);
         return;
       }
 
       state.switchingProfile = name;
       renderProfileList();
       if (!targetInfo || !targetInfo.warm) {
-        showToast(`首次启动账号 ${name}，请稍候...`);
+        showToast(`首次启动账号 ${profileDisplayName(name)}，请稍候...`);
       }
       try {
         const res = await apiFetch('/api/profile/switch', {
@@ -334,11 +347,11 @@
         }
         loadSidebarSessions(true);
         await loadProfiles();
-        showToast(`已切换账号: ${state.currentProfile}`);
+        showToast(`已切换账号: ${profileDisplayName(state.currentProfile)}`);
       } catch (err) {
         state.switchingProfile = '';
         renderProfileList();
-        showToast(err.message || String(err));
+        showToast(profileDisplayMessage(err.message || String(err)));
       }
     }
 
@@ -346,7 +359,7 @@
       if (!name || state.reloadingProfile) return;
       state.reloadingProfile = name;
       renderProfileList();
-      showToast(`正在热重载账号 ${name}...`);
+      showToast(`正在热重载账号 ${profileDisplayName(name)}...`);
       try {
         const res = await apiFetch('/api/profile/reload', {
           method: 'POST',
@@ -358,18 +371,18 @@
         if (res.status === 409 && data.needs_confirm && !force) {
           state.reloadingProfile = '';
           renderProfileList();
-          const ok = window.confirm(data.detail || `账号 ${name} 有任务正在运行，确定强制重载吗？`);
+          const ok = window.confirm(profileDisplayMessage(data.detail) || `账号 ${profileDisplayName(name)} 有任务正在运行，确定强制重载吗？`);
           if (ok) await reloadProfile(name, true);
           return;
         }
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
         state.reloadingProfile = '';
         await loadProfiles();
-        showToast(`账号 ${name} 热重载成功`);
+        showToast(`账号 ${profileDisplayName(name)} 热重载成功`);
       } catch (err) {
         state.reloadingProfile = '';
         renderProfileList();
-        showToast(err.message || String(err), true);
+        showToast(profileDisplayMessage(err.message || String(err)), true);
       }
     }
 
@@ -381,7 +394,7 @@
       }
       if (!force) {
         const ok = window.confirm(
-          `确定删除账号「${name}」吗？\n将移除其独立配置目录与登录凭证（不影响其他账号及本地项目文件）。`
+          `确定删除账号「${profileDisplayName(name)}」吗？\n将移除其独立配置目录与登录凭证（不影响其他账号及本地项目文件）。`
         );
         if (!ok) return;
       }
@@ -398,7 +411,7 @@
         if (res.status === 409 && data.needs_confirm && !force) {
           state.deletingProfile = '';
           renderProfileList();
-          const okForce = window.confirm(data.detail || `账号 ${name} 有任务正在运行，确定强制删除吗？`);
+          const okForce = window.confirm(profileDisplayMessage(data.detail) || `账号 ${profileDisplayName(name)} 有任务正在运行，确定强制删除吗？`);
           if (okForce) await deleteProfile(name, true);
           return;
         }
@@ -407,11 +420,11 @@
         if (state.lastSessionByProfile) state.lastSessionByProfile.delete(name);
         state.deletingProfile = '';
         await loadProfiles();
-        showToast(`已删除账号: ${name}`);
+        showToast(`已删除账号: ${profileDisplayName(name)}`);
       } catch (err) {
         state.deletingProfile = '';
         renderProfileList();
-        showToast(err.message || String(err), true);
+        showToast(profileDisplayMessage(err.message || String(err)), true);
       }
     }
 
