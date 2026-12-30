@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...collaboration.agy import send_prompt as send_bound_prompt
 from ...handoff import consume_pending_handoff_for_prompt
 from ..base import SessionRuntime
 from ..state_helpers import normalize_quote_meta
@@ -316,14 +317,7 @@ class ACPTurnsMixin:
             await self.await_session_resume(sid)
             await self._ensure_session_loaded(sid)
             prompt_blocks = await self._build_prompt_blocks(prompt_text, images)
-            res = await self._send_request(
-                "session/prompt",
-                {
-                    "sessionId": sid,
-                    "prompt": prompt_blocks,
-                },
-                timeout=None,
-            )
+            res = await send_bound_prompt(self, rt, prompt_blocks)
             stop_reason = str(res.get("stopReason", "end_turn") or "end_turn")
             sr_low = stop_reason.lower()
             turn_new_items = rt.items[start_item_count:]

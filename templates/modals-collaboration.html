@@ -1,0 +1,161 @@
+  <style>
+    .collab-pill-active {
+      border-color: rgba(59, 130, 246, 0.55) !important;
+      background: rgba(37, 99, 235, 0.16) !important;
+      color: #bfdbfe !important;
+    }
+    .collab-pill-warn {
+      border-color: rgba(245, 158, 11, 0.55) !important;
+      background: rgba(217, 119, 6, 0.18) !important;
+      color: #fde68a !important;
+    }
+    .collab-bar {
+      margin-bottom: 0.375rem;
+      border-radius: 1rem;
+      border: 1px solid rgba(51, 65, 85, 0.85);
+      background: #111723;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      overflow: hidden;
+    }
+    .collab-bar-head {
+      padding: 0.45rem 0.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 11px;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.45);
+    }
+    .collab-bar-list {
+      max-height: 11.5rem;
+      overflow-y: auto;
+    }
+    .collab-task-row {
+      padding: 0.5rem 0.75rem;
+      border-top: 1px solid rgba(51, 65, 85, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .collab-task-row:first-child { border-top: 0; }
+    .collab-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.1rem 0.45rem;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 500;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .collab-badge-approval { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .collab-badge-running { background: rgba(59, 130, 246, 0.18); color: #93c5fd; border-color: rgba(59, 130, 246, 0.4); }
+    .collab-badge-queued { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.32); }
+    .collab-badge-submitted { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.4); }
+    .collab-badge-completed { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); }
+    .collab-badge-failed { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
+    .collab-badge-muted { background: rgba(71, 85, 105, 0.22); color: #94a3b8; border-color: rgba(71, 85, 105, 0.4); }
+    .collab-json-log {
+      border-radius: 0.75rem;
+      border: 1px solid rgba(59, 130, 246, 0.25);
+      background: rgba(15, 23, 42, 0.55);
+      font-size: 11px;
+      color: #cbd5e1;
+      overflow: hidden;
+    }
+    .collab-json-log > summary {
+      padding: 0.45rem 0.7rem;
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      color: #93c5fd;
+    }
+    .collab-json-log > pre {
+      margin: 0;
+      padding: 0.55rem 0.7rem;
+      border-top: 1px solid rgba(51, 65, 85, 0.45);
+      font-size: 11px;
+      line-height: 1.45;
+      overflow-x: auto;
+      color: #94a3b8;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+
+  <!-- Agent Collaboration Modal -->
+  <div id="collab-modal" class="hidden fixed top-0 left-0 right-0 full-viewport-layer z-50 bg-black/75 backdrop-blur-sm flex flex-col justify-end sm:justify-center sm:items-center">
+    <div class="w-full sm:max-w-xl max-h-[85dvh] bg-surface border-t sm:border border-border rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-border flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <div class="text-sm font-semibold text-white">Agent 协作</div>
+          <div id="collab-modal-meta" class="text-[11px] text-slate-400 truncate mt-0.5"></div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-collab-refresh" type="button" class="px-2.5 py-1 rounded-lg border border-border bg-bg text-xs text-slate-300 hover:bg-card active:scale-95 transition">刷新</button>
+          <button id="btn-collab-close" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs text-slate-200 hover:bg-slate-700 active:scale-95 transition">关闭</button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <div id="collab-notice" class="hidden rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2.5 text-xs text-amber-200 leading-relaxed"></div>
+
+        <div id="collab-parent-card" class="hidden rounded-xl border border-blue-500/35 bg-blue-950/25 px-3 py-2.5 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-medium text-blue-200">当前为协作子会话</div>
+            <div id="collab-parent-meta" class="text-[11px] text-slate-400 truncate mt-0.5"></div>
+          </div>
+          <button id="btn-collab-goto-parent" type="button" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs text-white font-medium shrink-0 active:scale-95 transition">返回主会话</button>
+        </div>
+
+        <section id="collab-config-section" class="space-y-3">
+          <div class="space-y-1.5">
+            <div class="text-xs font-medium text-slate-200">协作模式</div>
+            <div id="collab-mode-list" class="grid grid-cols-2 gap-1.5">
+              <button type="button" data-collab-mode="off" class="collab-mode-btn px-3 py-2 rounded-xl border border-border/70 bg-bg text-left transition">
+                <div class="text-xs font-medium text-slate-200">关闭</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">禁止向其他账号派单</div>
+              </button>
+              <button type="button" data-collab-mode="requested" class="collab-mode-btn px-3 py-2 rounded-xl border border-border/70 bg-bg text-left transition">
+                <div class="text-xs font-medium text-slate-200">按需协作</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">明确提出协作时才派单</div>
+              </button>
+              <button type="button" data-collab-mode="auto" class="collab-mode-btn px-3 py-2 rounded-xl border border-border/70 bg-bg text-left transition">
+                <div class="text-xs font-medium text-slate-200">自主协作</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">AI 自主拆解并委派任务</div>
+              </button>
+              <button type="button" data-collab-mode="confirm" class="collab-mode-btn px-3 py-2 rounded-xl border border-border/70 bg-bg text-left transition">
+                <div class="text-xs font-medium text-slate-200">委派前确认</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">每项任务经你批准后执行</div>
+              </button>
+            </div>
+          </div>
+
+          <div id="collab-agents-wrap" class="space-y-1.5">
+            <div class="text-xs font-medium text-slate-200">参与协作的执行账号</div>
+            <div id="collab-agent-list" class="space-y-1.5"></div>
+          </div>
+
+          <p id="collab-error" class="hidden text-xs text-rose-400"></p>
+
+          <button
+            id="btn-collab-save"
+            type="button"
+            class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] disabled:opacity-50 text-xs font-medium text-white transition"
+          >保存协作设置</button>
+        </section>
+
+        <section class="space-y-2 pt-3 border-t border-border/70">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-medium text-slate-200">委派任务</div>
+            <span id="collab-task-count" class="text-[11px] text-slate-400"></span>
+          </div>
+          <div id="collab-task-list" class="space-y-2"></div>
+        </section>
+      </div>
+    </div>
+  </div>

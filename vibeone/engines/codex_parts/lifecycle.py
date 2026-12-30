@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import WebSocket
 
 from ... import config
+from ...collaboration.binding import prepare_resume
 from ..acp_parts.recovery import ACP_NEW_SESSION_TIMEOUT_SECONDS, ACP_TIMEOUT_STALE_SECONDS
 from ..base import SessionRuntime
 
@@ -240,7 +241,10 @@ class CodexLifecycleMixin:
         )
         if base_model:
             params["model"] = base_model
+        binding = prepare_resume(self, params)
         res = await self._send_request("thread/resume", params, timeout=25.0)
+        if binding is not None:
+            binding.ready = (res.get("thread") or {}).get("id") == sid
         if not should_load_turns:
             return res, None
         turns = (res.get("thread") or {}).get("turns") or []

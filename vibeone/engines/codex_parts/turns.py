@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import WebSocket
 
 from ... import config
+from ...collaboration.binding import attach_skill
 
 logger = config.logger
 
@@ -185,6 +186,7 @@ class CodexTurnsMixin:
                 if effort:
                     params["effort"] = effort
 
+                attach_skill(self, params)
                 start_res = await self._send_request("turn/start", params, timeout=30.0)
                 turn_obj = start_res.get("turn") or {}
                 turn_id = str(turn_obj.get("id") or "")
