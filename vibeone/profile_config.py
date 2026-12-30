@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .agy_credentials import read_file_auth, unified_path
 from .mcp_sync import sync_shared_agy_mcp_config, sync_shared_codex_mcp_config
 
 
@@ -342,10 +343,11 @@ def read_agy_auth(profile: str) -> Dict[str, Any]:
     cfg = _cfg()
     home = cfg.resolve_profile_home(profile)
     tf = cfg.get_profile_token_file(profile)
+    file_auth = read_file_auth(tf)
+    if file_auth is not None:
+        return file_auth
     try:
-        if tf.is_file():
-            data = json.loads(tf.read_text(encoding="utf-8"))
-        elif cfg.sys.platform == "darwin" and home == cfg.REAL_HOME and home == cfg.Path.home().resolve():
+        if cfg.sys.platform == "darwin" and home == cfg.REAL_HOME and home == cfg.Path.home().resolve():
             result = cfg.subprocess.run(
                 ["/usr/bin/security", "find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"],
                 capture_output=True, text=True, timeout=3, check=True,
@@ -373,15 +375,9 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
         if not entry.is_dir() or not _is_valid_profile_name(entry.name):
             continue
         tf = entry / ".gemini/antigravity-cli/antigravity-oauth-token"
-        email: Optional[str] = None
-        logged_in = False
-        if tf.is_file():
-            try:
-                d = json.loads(tf.read_text(encoding="utf-8"))
-                logged_in = bool((d.get("token") or {}).get("access_token"))
-                email = d.get("id_token_email") or None
-            except Exception:
-                pass
+        auth = read_file_auth(tf) or {}
+        logged_in = bool((auth.get("token") or {}).get("access_token"))
+        email = auth.get("id_token_email") or None
         profiles.append(
             {
                 "name": entry.name,
@@ -395,8 +391,13 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
     if not any(p["name"] == "agy" for p in profiles):
         auth = cfg.read_agy_auth("agy")
         if (auth.get("token") or {}).get("access_token"):
+            # Linux sessions created before unified credential discovery use "default".
+            legacy = cfg.get_profile_token_file("agy")
+            keep_default = (cfg.sys.platform == "linux" and not legacy.is_file()
+                            and unified_path(legacy).is_file()
+                            and not any(p["name"] == "default" for p in profiles))
             profiles.append({
-                "name": "agy",
+                "name": "default" if keep_default else "agy",
                 "backend": "agy",
                 "email": auth.get("id_token_email") or None,
                 "logged_in": True,
