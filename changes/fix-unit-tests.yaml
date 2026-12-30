@@ -1,0 +1,14 @@
+task: fix-unit-tests
+allowed_paths:
+  - changes/fix-unit-tests.yaml
+  - tests/test_index_templates.py
+  - tests/test_long_history_pagination.py
+  - tests/test_unread.py
+  - tests/test_card_session_isolation.py
+  - vibeone/routes/ws.py
+scope: Restore quote rendering and unread test fixtures and isolate WebSocket profile transitions.
+verification:
+  - scope and architecture dependency checks
+  - py_compile and targeted tests
+  - full unittest discovery
+  - changed line coverage

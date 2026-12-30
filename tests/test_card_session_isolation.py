@@ -66,6 +66,7 @@ class _FakePoolForSwitch:
         self._client_views = {}
         self.switch_gate = None
         self.switch_started = asyncio.Event()
+        self.error_sent = asyncio.Event()
         self.fail_profiles = set()
 
     def get_manager(self, profile: str):
@@ -92,6 +93,8 @@ class _FakePoolForSwitch:
         if ws.client_state != WebSocketState.CONNECTED:
             return False
         ws.sent.append(json.loads(payload))
+        if ws.sent[-1].get("type") == "toast":
+            self.error_sent.set()
         return True
 
     def remove_client(self, ws) -> None:
@@ -183,6 +186,35 @@ class CardSessionIsolationBackendTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await ws.incoming.put(RuntimeError('Cannot call "receive" once a disconnect message has been received.'))
             await asyncio.wait_for(task, timeout=1.0)
+
+    async def test_overlapping_profile_failure_restores_last_ready_view(self):
+        for during_read in (False, True):
+            managers = {p: self._make_mgr(p, sid) for p, sid in (("agy", "s1"), ("codex", "c1"))}
+            pool = _FakePoolForSwitch(managers, "agy")
+            gate = asyncio.Event()
+            if during_read:
+                managers["codex"].mark_session_read = lambda sid: pool.switch_started.set() or True
+                managers["codex"].broadcast_unread_update = gate.wait
+            else:
+                pool.switch_gate = gate
+            pool.fail_profiles.add("broken")
+            _, handlers = build_ws_router(lambda: pool, lambda _w: True, lambda _w: True)
+            ws = _FakeEndpointWS()
+            task = asyncio.create_task(handlers["websocket_endpoint"](ws))
+            try:
+                await ws.incoming.put(json.dumps({"type": "switch_profile", "profile": "codex"}))
+                await asyncio.wait_for(pool.switch_started.wait(), 1)
+                self.assertEqual(pool.get_client_view(ws), ("codex", "c1" if during_read else None))
+                await ws.incoming.put(json.dumps({"type": "switch_profile", "profile": "broken"}))
+                await asyncio.wait_for(pool.error_sent.wait(), 1)
+                self.assertEqual(pool.get_client_view(ws), ("agy", "s1"))
+                gate.set()
+                await asyncio.sleep(0)
+                self.assertEqual(pool.get_client_view(ws), ("agy", "s1"))
+                self.assertEqual([m["type"] for m in ws.sent], ["snapshot", "toast"])
+            finally:
+                await ws.incoming.put(RuntimeError("WebSocket is not connected"))
+                await asyncio.wait_for(task, 1)
 
 
 class CardSessionIsolationFrontendTests(unittest.TestCase):

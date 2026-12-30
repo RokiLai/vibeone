@@ -302,6 +302,7 @@ print(JSON.stringify({{ initialCount, totalBatches: renderedBatches.length, tota
         jsc = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
         if not os.path.exists(jsc):
             self.skipTest("JavaScriptCore jsc not available")
+        quote_js = (ROOT / "static" / "app-chat-quote.js").read_text(encoding="utf-8")
         render_js = (ROOT / "static" / "app-chat-render.js").read_text(encoding="utf-8")
         app_css = (ROOT / "static" / "app.css").read_text(encoding="utf-8")
         self.assertIn(".md-body-user", app_css)
@@ -317,14 +318,7 @@ const CSS = {{ escape(s) {{ return String(s); }} }};
 function escapeHtml(s) {{ return String(s); }}
 function formatClockTime() {{ return '04:00'; }}
 const MSG_ACTION_BTN_CLS = 'btn';
-function parseUserMessageQuote(text) {{
-  if (text.startsWith('> ')) {{
-    const idx = text.indexOf('\\n\\n');
-    if (idx >= 0) return {{ quote: text.slice(2, idx), body: text.slice(idx + 2) }};
-  }}
-  return {{ quote: '', body: text }};
-}}
-function stripMarkdownForQuote(s) {{ return s; }}
+{quote_js}
 function renderMarkdownInto(el, text, opts) {{
   mdCalls.push({{ targetClass: el.className, text, deferHighlight: Boolean(opts && opts.deferHighlight) }});
 }}

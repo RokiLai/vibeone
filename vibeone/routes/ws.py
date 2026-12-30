@@ -60,6 +60,7 @@ def build_ws_router(
 
         pending_tasks: Set[asyncio.Task] = set()
         view_seq = 0
+        previous_view = None
         ws_closed = False
 
         def _spawn_action(coro) -> None:
@@ -85,12 +86,15 @@ def build_ws_router(
             cur_sid: Any,
             expected_view_seq: int,
         ) -> None:
+            nonlocal previous_view
             if action == "switch_profile":
                 target_profile = str(msg.get("profile") or "").strip()
                 target_sid = str(msg.get("session_id") or "").strip() or None
                 if target_profile:
                     try:
                         target_mgr, _ = await manager.ensure_profile_ready(target_profile)
+                        if ws_closed or expected_view_seq != view_seq:
+                            return
                         if target_sid:
                             try:
                                 target_sid = await target_mgr.switch_session(
@@ -107,7 +111,11 @@ def build_ws_router(
                             return
                         manager.set_client_view(ws, target_mgr.current_profile, target_sid)
                         await _mark_read_if_visible(target_mgr, target_sid)
-                        await _send_json({"type": "snapshot", "data": target_mgr.get_snapshot(sid=target_sid)})
+                        if ws_closed or expected_view_seq != view_seq:
+                            return
+                        snapshot = target_mgr.get_snapshot(sid=target_sid)
+                        previous_view = None
+                        await _send_json({"type": "snapshot", "data": snapshot})
                     except Exception as exc:
                         telemetry_logger.warning(
                             "ws_action_error action=%s trace=%s cid=%s page=%s sid=%s err=%s",
@@ -119,6 +127,9 @@ def build_ws_router(
                             exc,
                         )
                         if not ws_closed and expected_view_seq == view_seq:
+                            if previous_view is not None:
+                                manager.set_client_view(ws, *previous_view)
+                                previous_view = None
                             await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})
             elif action == "prompt":
                 prompt_text = str(msg.get("text", "")).strip()
@@ -420,6 +431,12 @@ def build_ws_router(
                 action = msg.get("type")
                 trace_id = sanitize_trace_token(msg.get("trace_id")) or "-"
                 action_started = time.perf_counter()
+                if action in ("switch_profile", "reset", "new_session", "switch_session"):
+                    view_seq += 1
+                    # Supersede a pending switch without adopting its temporary view.
+                    if previous_view is not None:
+                        manager.set_client_view(ws, *previous_view)
+                        previous_view = None
                 mgr, cur_sid = _current_view()
                 if action == "ping":
                     manager.clients.add(ws)
@@ -436,8 +453,12 @@ def build_ws_router(
                     if not await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=cur_sid)}):
                         break
                 elif action:
-                    if action in ("switch_profile", "reset", "new_session", "switch_session"):
-                        view_seq += 1
+                    if action == "switch_profile":
+                        profile = str(msg.get("profile") or "").strip()
+                        if profile:
+                            # Stop old-session broadcasts before the readiness task runs.
+                            previous_view = manager.get_client_view(ws)
+                            manager.set_client_view(ws, profile, None)
                     _spawn_action(
                         _handle_action(
                             action=str(action),

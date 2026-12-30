@@ -6,10 +6,11 @@ from typing import Any, Dict, List
 
 from vibeone.engines.acp_parts.snapshots import ACPSnapshotsMixin
 from vibeone.engines.base import SessionRuntime
+from vibeone.engines.unread import EngineUnreadMixin
 from vibeone.store import SessionStore
 
 
-class _SnapshotHarness(ACPSnapshotsMixin):
+class _SnapshotHarness(ACPSnapshotsMixin, EngineUnreadMixin):
     def __init__(self, store: SessionStore, sid: str = "s1") -> None:
         self.store = store
         self.session_id = sid

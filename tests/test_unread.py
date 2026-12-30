@@ -12,8 +12,8 @@ class DummyWS:
     pass
 
 
-class UnreadTrackingTests(unittest.TestCase):
-    def setUp(self):
+class UnreadTrackingTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.db_path = Path(self._tmp.name) / "vibeone.db"
         self.store = SessionStore(self.db_path)
@@ -32,7 +32,7 @@ class UnreadTrackingTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_increment_read_and_summary_persists(self):
+    async def test_increment_read_and_summary_persists(self):
         self.assertEqual(self.mgr.get_unread_count("s1"), 0)
         self.assertEqual(self.mgr.increment_unread("s1"), 1)
         self.assertEqual(self.mgr.increment_unread("s1"), 2)
@@ -53,7 +53,7 @@ class UnreadTrackingTests(unittest.TestCase):
         self.assertEqual(self.mgr.get_unread_count("s1"), 0)
         self.assertEqual(self.mgr.get_total_unread_summary(), {"total_unread": 1, "by_profile": {"muse": 1}})
 
-    def test_mark_unread_if_unseen_respects_visible_viewer(self):
+    async def test_mark_unread_if_unseen_respects_visible_viewer(self):
         ws = DummyWS()
         self.clients.add(ws)
         self.client_views[ws] = {"profile": "agy", "session_id": "s-active"}
@@ -72,7 +72,7 @@ class UnreadTrackingTests(unittest.TestCase):
         self.assertTrue(self.mgr.mark_unread_if_unseen("s-active"))
         self.assertEqual(self.mgr.get_unread_count("s-active"), 1)
 
-    def test_snapshot_and_status_include_unread_summary(self):
+    async def test_snapshot_and_status_include_unread_summary(self):
         self.mgr.increment_unread("s-bg")
         snap = self.mgr.get_snapshot(sid="s-cur")
         self.assertEqual(snap["unread_summary"]["total_unread"], 1)
@@ -81,7 +81,7 @@ class UnreadTrackingTests(unittest.TestCase):
         status = self.mgr._build_status_payload(sid="s-cur")["data"]
         self.assertEqual(status["unread_summary"]["total_unread"], 1)
 
-    def test_clear_sessions_unread(self):
+    async def test_clear_sessions_unread(self):
         self.mgr.increment_unread("s1")
         self.mgr.increment_unread("s2")
         self.mgr.increment_unread("s3")
