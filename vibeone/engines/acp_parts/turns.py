@@ -20,6 +20,7 @@ from fastapi import WebSocket
 from ... import config, quota
 from ...handoff import consume_pending_handoff_for_prompt
 from ..base import SessionRuntime
+from ..state_helpers import normalize_quote_meta
 
 logger = config.logger
 
@@ -168,6 +169,7 @@ class ACPTurnsMixin:
             nxt.get("text", ""),
             display_text=nxt.get("display_text"),
             images=nxt.get("images") or [],
+            quote=nxt.get("quote"),
         )
         return True
 
@@ -193,6 +195,7 @@ class ACPTurnsMixin:
                 entry.get("text", ""),
                 display_text=entry.get("display_text"),
                 images=entry.get("images") or [],
+                quote=entry.get("quote"),
             )
             return True
 
@@ -207,6 +210,7 @@ class ACPTurnsMixin:
         clean_text: str,
         display_text: Optional[str] = None,
         images: Optional[List[Dict[str, Any]]] = None,
+        quote: Optional[Dict[str, Any]] = None,
     ) -> None:
         is_focused = sid == self.session_id
         rt = self._get_or_create_runtime(
@@ -215,14 +219,17 @@ class ACPTurnsMixin:
             title=self.session_title if is_focused else None,
         )
         img_list = list(images or [])
+        quote_meta = normalize_quote_meta(quote)
         engine_text, updated_handoff = consume_pending_handoff_for_prompt(self, sid, clean_text)
-        user_item = {
+        user_item: Dict[str, Any] = {
             "id": f"user_{uuid.uuid4().hex[:12]}",
             "type": "user",
             "text": display_text if display_text is not None else clean_text,
             "images": img_list,
             "ts": time.time(),
         }
+        if quote_meta:
+            user_item["quote"] = quote_meta
         self._unmark_session_empty(sid)
         self._unhide_session(sid)
         self._unarchive_sessions({sid})
@@ -249,6 +256,7 @@ class ACPTurnsMixin:
         text: str,
         display_text: Optional[str] = None,
         images: Optional[List[Dict[str, Any]]] = None,
+        quote: Optional[Dict[str, Any]] = None,
         sid: Optional[str] = None,
     ) -> Dict[str, Any]:
         await self.start()
@@ -263,19 +271,22 @@ class ACPTurnsMixin:
         )
 
         img_list = list(images or [])
+        quote_meta = normalize_quote_meta(quote)
         clean_text = (text or "").strip()
         if not clean_text and not img_list:
             return {"queued": False}
 
         # If this session is currently busy, enqueue the message instead of rejecting!
         if rt.is_busy:
-            entry = {
+            entry: Dict[str, Any] = {
                 "id": f"q_{uuid.uuid4().hex[:10]}",
                 "text": clean_text,
                 "display_text": display_text if display_text is not None else clean_text,
                 "images": img_list,
                 "ts": time.time(),
             }
+            if quote_meta:
+                entry["quote"] = quote_meta
             rt.queued_prompts.append(entry)
             self._save_queue(target_sid, rt.queued_prompts)
             await self._broadcast_queue(target_sid)
@@ -283,7 +294,13 @@ class ACPTurnsMixin:
             logger.info("Queued prompt for busy session %s (queue_len=%d)", target_sid[:8], len(rt.queued_prompts))
             return {"queued": True, "queue_id": entry["id"], "queue_len": len(rt.queued_prompts)}
 
-        await self._start_prompt_turn(target_sid, clean_text, display_text=display_text, images=img_list)
+        await self._start_prompt_turn(
+            target_sid,
+            clean_text,
+            display_text=display_text,
+            images=img_list,
+            quote=quote_meta,
+        )
         return {"queued": False}
 
     async def _run_prompt_turn(
@@ -401,6 +418,7 @@ class ACPTurnsMixin:
                     next_queued.get("text", ""),
                     display_text=next_queued.get("display_text"),
                     images=next_queued.get("images") or [],
+                    quote=next_queued.get("quote"),
                 )
             else:
                 await self.broadcast_status()

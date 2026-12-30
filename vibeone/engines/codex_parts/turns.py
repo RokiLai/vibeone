@@ -34,6 +34,7 @@ class CodexTurnsMixin:
         text: str,
         display_text: Optional[str] = None,
         images: Optional[List[Dict[str, Any]]] = None,
+        quote: Optional[Dict[str, Any]] = None,
         sid: Optional[str] = None,
         origin_ws: Optional[WebSocket] = None,
     ) -> Dict[str, Any]:
@@ -45,7 +46,7 @@ class CodexTurnsMixin:
                 raise RuntimeError("Codex 会话未就绪")
             await self._ensure_session_loaded(target_sid)
             return await self._fork_current_session(target_sid, origin_ws=origin_ws)
-        return await super().send_prompt(text, display_text=display_text, images=images, sid=sid)
+        return await super().send_prompt(text, display_text=display_text, images=images, quote=quote, sid=sid)
 
     async def _build_codex_input(
         self, prompt_text: str, images: Optional[List[Dict[str, Any]]] = None
@@ -97,13 +98,15 @@ class CodexTurnsMixin:
                     timeout=10.0,
                 )
                 rt.last_activity_ts = time.time()
-                user_item = {
+                user_item: Dict[str, Any] = {
                     "id": f"user_{uuid.uuid4().hex[:12]}",
                     "type": "user",
                     "text": display_text if display_text is not None else clean_text,
                     "images": list(images),
                     "ts": time.time(),
                 }
+                if isinstance(entry.get("quote"), dict):
+                    user_item["quote"] = entry["quote"]
                 self._add_or_update_item(user_item, sid=target_sid)
                 await self.broadcast({"type": "item_upsert", "data": user_item}, sid=target_sid)
                 return True
@@ -273,6 +276,7 @@ class CodexTurnsMixin:
                     next_queued.get("text", ""),
                     display_text=next_queued.get("display_text"),
                     images=next_queued.get("images") or [],
+                    quote=next_queued.get("quote"),
                 )
             else:
                 await self.broadcast_status()

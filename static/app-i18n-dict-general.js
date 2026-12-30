@@ -38,4 +38,7 @@ window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
   '已停用 Muse 接入': 'Muse bridge disabled',
   '已复制 API Key，请填入 Muse 安全页面': 'API Key copied; paste into Muse secure page',
   '已复制接入说明（不含密钥），可直接发给 Muse': 'Setup info copied (without key); paste to Muse',
+  '定位原文': 'Jump to original',
+  '跳转到原消息': 'Jump to original message',
+  '原消息不在当前已加载范围，可向上滚动加载更多历史': 'Original message is not loaded yet — scroll up to load more history',
 });

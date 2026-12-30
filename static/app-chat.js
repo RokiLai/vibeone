@@ -443,11 +443,10 @@
         const thumbHtml = imgs.length
           ? `<img src="${escapeHtml(imgs[0].url || '')}" class="w-7 h-7 rounded-md object-cover border border-border shrink-0" />`
           : '';
-        const rawQueueText = (entry.display_text || entry.text || '').trim();
-        const parsedQueue = parseUserMessageQuote(rawQueueText);
-        const textPreview = parsedQueue.quote
-          ? (parsedQueue.body.trim() ? `「引用」${parsedQueue.body.trim()}` : `「引用」${stripMarkdownForQuote(parsedQueue.quote)}`)
-          : (rawQueueText || (imgs.length ? `[${imgs.length} 张图片]` : '(空消息)'));
+        const qInfo = extractUserItemQuote({ text: entry.display_text ?? entry.text ?? '', quote: entry.quote });
+        const textPreview = qInfo.hasQuote
+          ? `「引用」${qInfo.body.trim() || qInfo.preview}`
+          : (qInfo.body.trim() || (imgs.length ? `[${imgs.length} 张图片]` : '(空消息)'));
         row.innerHTML = `
           <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 shrink-0">#${idx + 1}</span>
           ${thumbHtml}
@@ -459,14 +458,15 @@
           </button>
         `;
         row.querySelector('.btn-queue-edit').addEventListener('click', () => {
-          // Pull item back into composer for editing and remove from queue
           const existingText = els.promptInput.value.trim();
-          const pulledText = parsedQueue.quote ? parsedQueue.body.trim() : rawQueueText;
-          if (parsedQueue.quote) {
+          const pulledText = qInfo.body.trim();
+          if (qInfo.hasQuote) {
             state.quotedReply = {
-              excerpt: stripMarkdownForQuote(parsedQueue.quote) || parsedQueue.quote,
-              itemId: '',
-              label: '引用回复',
+              text: qInfo.text,
+              excerpt: qInfo.preview,
+              itemId: qInfo.itemId,
+              isSelection: qInfo.isSelection,
+              label: qInfo.isSelection ? '引用选中内容' : '引用回复',
             };
             renderQuotePreview();
           }

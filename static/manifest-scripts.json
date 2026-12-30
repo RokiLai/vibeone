@@ -21,6 +21,7 @@
     "app-chat-alerts.js",
     "app-chat-markdown.js",
     "app-chat-helpers.js",
+    "app-chat-quote.js",
     "app-chat-render.js",
     "app-chat.js",
     "app-pickers.js",

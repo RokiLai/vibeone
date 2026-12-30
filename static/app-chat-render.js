@@ -201,6 +201,14 @@
           return;
         }
 
+        const jumpBtn = target.closest('.btn-quote-jump');
+        if (jumpBtn && els.chatList.contains(jumpBtn)) {
+          e.preventDefault();
+          e.stopPropagation();
+          flashMessageNode(jumpBtn.dataset.quoteItemId || '', { notifyMissing: true });
+          return;
+        }
+
         const quoteCard = target.closest('.user-quote-card.is-expandable');
         if (quoteCard && els.chatList.contains(quoteCard)) {
           const sel = window.getSelection ? String(window.getSelection()).trim() : '';
@@ -220,7 +228,8 @@
         const itemType = node.dataset.itemType || '';
         const cur = state.itemsById.get(itemId);
         if (actionBtn.classList.contains('btn-msg-copy')) {
-          copyText(cur?.text || '', actionBtn);
+          const copySrc = itemType === 'user' ? (extractUserItemQuote(cur).body.trim() || extractUserItemQuote(cur).text) : (cur?.text || '');
+          copyText(copySrc, actionBtn);
         } else if (actionBtn.classList.contains('btn-msg-edit')) {
           editUserItemInComposer(cur);
         } else if (actionBtn.classList.contains('btn-msg-retry')) {
@@ -233,12 +242,13 @@
           if (_capturedQuoteSelection && _capturedQuoteItemId === itemId) {
             quoteTextInComposer(_capturedQuoteSelection, {
               itemId,
+              isSelection: true,
               label: '引用选中内容',
-              maxLen: 260,
             });
           } else {
             quoteTextInComposer(cur?.text || '', {
               itemId,
+              isSelection: false,
               label: '引用回复',
             });
           }
@@ -300,23 +310,7 @@
               `<button type="button" data-img-idx="${idx}" class="block rounded-lg overflow-hidden active:opacity-80 focus:outline-none"><img src="${escapeHtml(im.url)}" alt="image" loading="lazy" decoding="async" class="max-h-40 rounded-lg border border-blue-400/30 object-cover" /></button>`
           )
           .join('');
-        const textTrimmed = String(item.text || '').trim();
-        const parsedMsg = parseUserMessageQuote(textTrimmed);
-        const quoteDisplay = parsedMsg.quote ? (stripMarkdownForQuote(parsedMsg.quote) || parsedMsg.quote) : '';
-        const bodyDisplay = parsedMsg.quote ? parsedMsg.body.trim() : (item.text || '');
-        const quoteExpandable = quoteDisplay.length > 72;
-        const quoteHtml = quoteDisplay
-          ? `<div class="user-quote-card${quoteExpandable ? ' is-expandable' : ''}"${quoteExpandable ? ' title="点击展开/收起完整引用"' : ''}>
-              <span class="user-quote-bar"></span>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1 text-[10.5px] font-medium text-blue-100/75 mb-0.5 select-none">
-                  <svg class="w-2.5 h-2.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
-                  <span>引用</span>
-                </div>
-                <div class="user-quote-text">${escapeHtml(quoteDisplay)}</div>
-              </div>
-            </div>`
-          : '';
+        const { quoteHtml, bodyDisplay, copyTextValue } = renderUserQuoteCardHtml(item);
         const clockStr = formatClockTime(item.ts);
         node.innerHTML = `
           <div class="max-w-[86%] min-w-0 rounded-2xl rounded-br-md bg-blue-600 text-white px-3.5 py-2.5 shadow-sm selectable-text space-y-2">
@@ -326,7 +320,7 @@
           </div>
           <div class="flex items-center gap-1 pr-0.5 select-none">
             ${clockStr ? `<span class="text-[10px] text-slate-500 mr-1">${escapeHtml(clockStr)}</span>` : ''}
-            ${textTrimmed ? `<button type="button" class="btn-msg-copy ${MSG_ACTION_BTN_CLS}" title="复制消息">复制</button>` : ''}
+            ${copyTextValue ? `<button type="button" class="btn-msg-copy ${MSG_ACTION_BTN_CLS}" title="复制消息">复制</button>` : ''}
             <button type="button" class="btn-msg-edit ${MSG_ACTION_BTN_CLS}" title="回填到输入框编辑">编辑</button>
             <button type="button" class="btn-msg-retry ${MSG_ACTION_BTN_CLS}" title="重新发送">重试</button>
           </div>`;

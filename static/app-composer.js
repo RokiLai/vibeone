@@ -196,7 +196,7 @@
       const hasDraft =
         els.promptInput.value.trim().length > 0 ||
         state.uploadedImages.length > 0 ||
-        Boolean(state.quotedReply && state.quotedReply.excerpt);
+        Boolean(state.quotedReply && (state.quotedReply.text || state.quotedReply.excerpt));
       const showStop = state.isBusy && !hasDraft;
       const mode = showStop ? 'stop' : state.isBusy ? 'queue' : 'send';
       if (mode === _lastComposerBtnMode) return;
@@ -230,33 +230,31 @@
     function submitPrompt() {
       closeSlashPalette();
       const rawText = els.promptInput.value.trim();
-      const quoteExcerpt = state.quotedReply && state.quotedReply.excerpt ? state.quotedReply.excerpt.trim() : '';
+      const hasQuote = Boolean(state.quotedReply && (state.quotedReply.text || state.quotedReply.excerpt));
       if (state.uploadedImages.some((im) => im.uploading)) {
         showToast('图片正在上传，请稍候...');
         return;
       }
       const imgs = state.uploadedImages.filter((im) => im && im.url);
-      if (!rawText && !imgs.length && !quoteExcerpt) return;
+      if (!rawText && !imgs.length && !hasQuote) return;
 
       // Handle built-in instant slash commands locally (zero token cost)
-      if (!imgs.length && !quoteExcerpt && rawText.startsWith('/') && runLocalSlashCommand(rawText)) {
+      if (!imgs.length && !hasQuote && rawText.startsWith('/') && runLocalSlashCommand(rawText)) {
         els.promptInput.value = '';
         autoResizeInput();
         return;
       }
 
-      const finalText = quoteExcerpt
-        ? (rawText ? `> ${quoteExcerpt}\n\n${rawText}` : `> ${quoteExcerpt}`)
-        : rawText;
+      const payload = buildQuotedPromptPayload(rawText, state.quotedReply);
+      const wsMsg = {
+        type: 'prompt',
+        text: payload.text,
+        display_text: payload.display_text,
+        images: imgs,
+      };
+      if (payload.quote) wsMsg.quote = payload.quote;
 
-      if (
-        sendWs({
-          type: 'prompt',
-          text: finalText,
-          display_text: finalText,
-          images: imgs,
-        })
-      ) {
+      if (sendWs(wsMsg)) {
         els.promptInput.value = '';
         autoResizeInput();
         state.uploadedImages = [];
@@ -274,7 +272,7 @@
     });
     els.quotePreviewJump.addEventListener('click', () => {
       if (state.quotedReply && state.quotedReply.itemId) {
-        flashMessageNode(state.quotedReply.itemId);
+        flashMessageNode(state.quotedReply.itemId, { notifyMissing: true });
       }
     });
 

@@ -162,3 +162,27 @@ class EngineStateHelpersMixin:
             seen_real.add(real)
             shortcuts.append({"label": label, "path": p})
         return shortcuts[:12]
+
+
+def normalize_quote_meta(raw: Any) -> Optional[Dict[str, Any]]:
+    """Validate and normalize an optional quoted-reply metadata payload."""
+    if not isinstance(raw, dict):
+        return None
+    is_selection = bool(raw.get("is_selection"))
+    text = str(raw.get("text") or raw.get("excerpt") or "").replace("\r\n", "\n")
+    if is_selection:
+        text = text.strip("\n")
+    else:
+        text = text.strip()
+    if not text.strip():
+        return None
+    if len(text) > 2000:
+        text = text[:2000].rstrip() + "…"
+    out: Dict[str, Any] = {"text": text}
+    item_id = str(raw.get("item_id") or "").strip()[:128]
+    if item_id:
+        out["item_id"] = item_id
+    if is_selection:
+        out["is_selection"] = True
+    return out
+

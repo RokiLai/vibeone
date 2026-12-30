@@ -116,6 +116,7 @@ def build_ws_router(
                 prompt_text = str(msg.get("text", "")).strip()
                 display_text = msg.get("display_text")
                 images = msg.get("images") or []
+                quote = msg.get("quote") if isinstance(msg.get("quote"), dict) else None
                 if not prompt_text and not images:
                     return
                 try:
@@ -124,6 +125,7 @@ def build_ws_router(
                             text=prompt_text,
                             display_text=display_text,
                             images=images,
+                            quote=quote,
                             sid=cur_sid,
                             origin_ws=ws,
                         )
@@ -132,6 +134,7 @@ def build_ws_router(
                             text=prompt_text,
                             display_text=display_text,
                             images=images,
+                            quote=quote,
                             sid=cur_sid,
                         )
                     if res.get("queued"):

@@ -14,6 +14,7 @@ from ..push import WebPushManager
 from ..store import SessionStore
 from .acp import AgyACPManager
 from .muse_callbacks import MuseCallbacksMixin
+from .state_helpers import normalize_quote_meta
 
 logger = config.logger
 
@@ -281,6 +282,7 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         text: str,
         display_text: Optional[str] = None,
         images: Optional[List[Dict[str, Any]]] = None,
+        quote: Optional[Dict[str, Any]] = None,
         sid: Optional[str] = None,
         origin_ws: Optional[WebSocket] = None,
     ) -> Dict[str, Any]:
@@ -302,6 +304,7 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         rt.loaded_in_acp = True
         now = time.time()
 
+        quote_meta = normalize_quote_meta(quote)
         shown_text = str(display_text if display_text is not None else content)
         user_item_id = f"user_{uuid.uuid4().hex[:12]}"
         user_item: Dict[str, Any] = {
@@ -310,6 +313,8 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
             "text": shown_text,
             "ts": now,
         }
+        if quote_meta:
+            user_item["quote"] = quote_meta
         if images:
             user_item["images"] = [
                 {
@@ -327,7 +332,8 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         self.store.upsert_item(target_sid, user_item)
 
         if rt.title in ("新会话", "会话", "VibeOne", "Muse", ""):
-            rt.title = shown_text.replace("\n", " ").strip()[:36] or "新会话"
+            title_src = shown_text or (quote_meta.get("text", "") if quote_meta else "")
+            rt.title = title_src.replace("\n", " ").strip()[:36] or "新会话"
         self.store.upsert_session(target_sid, general_dir, rt.title, touch=True, profile=self.current_profile)
 
         record, new_version = self.muse_store.enqueue_message(
