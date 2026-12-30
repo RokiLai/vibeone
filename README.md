@@ -36,7 +36,28 @@ VibeOne is a self-hosted web console for **OpenAI Codex CLI** and **Antigravity 
   - **OpenAI Codex CLI (`codex`)**: signed in via terminal (`~/.codex` or `OPENAI_API_KEY`)
   - **Antigravity CLI (`agy`)**: signed in via terminal (multi-account profiles in `~/.config/agy/profiles/<name>`)
 
-### Install & Run
+### One-command install and upgrade (macOS / Linux)
+
+Install Git, Python 3.9+ with venv and pip, and curl. The command below runs the installer from the official repository and clones into `~/Projects/vibeone`. Set `VIBEONE_INSTALL_DIR` beforehand to choose a different new directory.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RokiLai/vibeone/main/install.sh | bash
+```
+
+In an existing checkout, run `./install.sh` from the project root. It prepares the virtual environment, installs dependencies and creates a random login token if `.env` is missing. Existing settings are preserved. Once the background service starts, open http://127.0.0.1:8765 and sign in with `VIBEONE_WEB_TOKEN` from your local `.env`. Logs are in `.cache/service.log`.
+
+Wait for sessions to finish before upgrading. The service will briefly stop.
+
+```bash
+cd ~/Projects/vibeone
+./upgrade.sh
+```
+
+- Upgrades require a clean checkout and fast-forward to the current branch’s upstream. The installer prepares dependencies before restarting the service it manages. If startup fails its health check, it restores the previous code and environment and attempts to restart the old service.
+- The scripts preserve `.env`, the database and uploads. Rollback does not undo database migrations. Back up important data first. Keep the managed virtual environment in `.cache/venv-*` intact.
+- For LaunchAgent, systemd or manual deployments, stop the service first, run `./install.sh --no-start` or `./upgrade.sh --no-start`, then start it as usual. This skips startup health checks. The installer does not configure startup at boot.
+
+### Manual install and launch
 
 ```bash
 git clone https://github.com/RokiLai/vibeone.git

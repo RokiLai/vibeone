@@ -1,0 +1,14 @@
+task: install-upgrade
+allowed_paths:
+  - changes/install-upgrade.yaml
+  - install.sh
+  - upgrade.sh
+  - tests/test_install_upgrade.py
+  - README.md
+  - README.zh-CN.md
+scope: Install and upgrade VibeOne on macOS and Linux using start.sh.
+verification:
+  - scope and dependency checks
+  - bash syntax and isolated installation and upgrade tests
+  - full regression tests
+  - diff coverage

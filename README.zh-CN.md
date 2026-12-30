@@ -36,7 +36,28 @@ VibeOne 是一个自托管的网页控制台，直连运行在你本机的 **Ope
   - **OpenAI Codex CLI (`codex`)**：已完成终端登录（`~/.codex` 或 `OPENAI_API_KEY`）
   - **Antigravity CLI (`agy`)**：已完成终端登录（多账号位于 `~/.config/agy/profiles/<name>`）
 
-### 安装并启动
+### 一键安装与升级（macOS / Linux）
+
+首次安装需要 Git、Python 3.9+（含 venv 和 pip）及 curl。以下命令下载并执行官方仓库的安装脚本，默认克隆到 `~/Projects/vibeone`。可提前设置 `VIBEONE_INSTALL_DIR` 指定新目录。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RokiLai/vibeone/main/install.sh | bash
+```
+
+已有仓库可直接在项目根目录执行 `./install.sh`。脚本创建虚拟环境、安装依赖，并在缺少 `.env` 时生成随机登录令牌。已有配置不会被替换。服务在后台启动后，打开 http://127.0.0.1:8765，使用本机 `.env` 中的 `VIBEONE_WEB_TOKEN` 登录。日志位于 `.cache/service.log`。
+
+等待会话空闲后，在安装目录执行升级。升级会短暂中断服务。
+
+```bash
+cd ~/Projects/vibeone
+./upgrade.sh
+```
+
+- 仅支持快进至当前分支的上游。有本地改动或分支分叉时会停止。新依赖就绪后才重启脚本管理的服务。启动健康检查失败时恢复原代码和虚拟环境，并尝试重新启动原服务。
+- 保留 `.env`、数据库和上传目录。回滚不撤销数据库迁移，请在升级前备份重要数据。脚本管理的虚拟环境位于 `.cache/venv-*`，请勿清空该目录。
+- 如使用 LaunchAgent、systemd 或手动启动，请先停止服务，运行 `./install.sh --no-start` 或 `./upgrade.sh --no-start`，再用原方式启动。此模式跳过启动健康检查。脚本不会注册开机自启。
+
+### 手动安装并启动
 
 ```bash
 git clone https://github.com/RokiLai/vibeone.git
