@@ -267,6 +267,7 @@ class CodexSessionsMixin:
                 "is_current": sid == cur_sid,
             }
 
+        unread_map = self.get_unread_map()
         items = list(merged.values())
         for it in items:
             sid = it["session_id"]
@@ -277,6 +278,7 @@ class CodexSessionsMixin:
             it["queued_count"] = len(rt.queued_prompts) if rt else 0
             it["is_archived"] = (sid in archived_map) and (sid not in active_runtime_sids)
             it["archived_at"] = float(archived_map.get(sid, 0.0))
+            it["unread_count"] = 0 if it["is_archived"] else int(unread_map.get(sid, 0))
         items.sort(
             key=lambda x: (
                 not (x["session_id"] in empty_tracked and (x["updated_at"] or 0) <= 0),
@@ -310,6 +312,8 @@ class CodexSessionsMixin:
             self._delete_saved_queue(sid)
             delete_pending_handoff(self.store, sid)
             self._unarchive_sessions({sid})
+            if self.clear_sessions_unread({sid}):
+                await self.broadcast_unread_update()
             self._add_hidden_sessions({sid})
             self.store.delete_session(sid)
             self._remove_from_thread_cache(sid)

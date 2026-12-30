@@ -320,6 +320,8 @@
           applyStatus(msg.data);
         } else if (msg.type === 'sessions_changed') {
           loadSidebarSessions(state.sessionsLoaded === false && isSidebarSessionsVisible());
+        } else if (msg.type === 'unread_update') {
+          if (typeof applyUnreadSummary === 'function') applyUnreadSummary(msg.data);
         } else if (msg.type === 'usage') {
           if (!forCurView()) return;
           applyUsage(msg.data);

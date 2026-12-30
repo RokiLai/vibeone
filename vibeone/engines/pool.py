@@ -275,12 +275,14 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
     def get_profiles_info(self, active_profile: Optional[str] = None) -> List[Dict[str, Any]]:
         cur = str(active_profile or "").strip() or self.current_profile
         profiles = config.list_agy_profiles(cur)
+        unread_by_profile = self.active.get_total_unread_summary().get("by_profile", {})
         for p in profiles:
             mgr = self._managers.get(p["name"])
             p["warm"] = self._is_warm(mgr)
             p["busy_count"] = (
                 sum(1 for rt in mgr._runtimes.values() if rt.is_busy) if mgr else 0
             )
+            p["unread_count"] = int(unread_by_profile.get(p["name"], 0))
             if mgr and not p.get("email"):
                 p["email"] = mgr._current_profile_email()
         return profiles

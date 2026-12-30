@@ -134,6 +134,8 @@ class MuseCallbacksMixin:
             if clean_title and self.muse_store.claim_thread_title_slot(thread_id):
                 rt.title = clean_title
         self.store.upsert_session(thread_id, general_dir, rt.title, touch=True, profile=self.current_profile)
+        if self.mark_unread_if_unseen(thread_id):
+            await self.broadcast_unread_update()
         await self.broadcast(self._build_status_payload(thread_id), sid=thread_id)
         await self.broadcast({"type": "sessions_changed"})
 
@@ -266,6 +268,8 @@ class MuseCallbacksMixin:
         self.store.upsert_session(
             thread_id, general_dir, rt.title, updated_at=created_ts, touch=True, profile=self.current_profile
         )
+        if self.mark_unread_if_unseen(thread_id):
+            await self.broadcast_unread_update()
 
         await self.broadcast({"type": "item_upsert", "data": item}, sid=thread_id)
         await self.broadcast({"type": "sessions_changed"})

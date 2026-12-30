@@ -14,6 +14,7 @@
     "app-transport-relay.js",
     "app-muse-relay.js",
     "app-sidebar-gestures.js",
+    "app-unread.js",
     "app-sidebar-search.js",
     "app-sidebar-actions.js",
     "app-sidebar.js",

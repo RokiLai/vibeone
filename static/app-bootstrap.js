@@ -27,6 +27,8 @@
       isBusy: false,
       bgBusyCount: 0,
       bgPermCount: 0,
+      unreadTotal: 0,
+      unreadByProfile: {},
       currentProfile: '',
       currentProfileEmail: '',
       switchingToProfile: '',

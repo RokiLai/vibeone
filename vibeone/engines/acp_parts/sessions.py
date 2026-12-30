@@ -288,6 +288,7 @@ class ACPSessionsMixin:
                 "is_current": sid == cur_sid,
             }
 
+        unread_map = self.get_unread_map()
         items = list(merged.values())
         for it in items:
             sid = it["session_id"]
@@ -298,6 +299,7 @@ class ACPSessionsMixin:
             it["queued_count"] = len(rt.queued_prompts) if rt else 0
             it["is_archived"] = (sid in archived_map) and (sid not in active_runtime_sids)
             it["archived_at"] = float(archived_map.get(sid, 0.0))
+            it["unread_count"] = 0 if it["is_archived"] else int(unread_map.get(sid, 0))
         items.sort(
             key=lambda x: (
                 not (x["session_id"] in empty_tracked and (x["updated_at"] or 0) <= 0),

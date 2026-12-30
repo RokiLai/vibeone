@@ -41,4 +41,5 @@ window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
   '定位原文': 'Jump to original',
   '跳转到原消息': 'Jump to original message',
   '原消息不在当前已加载范围，可向上滚动加载更多历史': 'Original message is not loaded yet — scroll up to load more history',
+  '其他账号有未读消息': 'Unread messages in other accounts',
 });

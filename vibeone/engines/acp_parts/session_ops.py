@@ -48,6 +48,8 @@ class ACPSessionOpsMixin:
                 await self._close_background_session(sid)
 
             self._add_archived_sessions(target_set)
+            if self.clear_sessions_unread(target_set):
+                await self.broadcast_unread_update()
 
             affected_clients: List[WebSocket] = []
             if self._client_views is not None:
@@ -142,6 +144,8 @@ class ACPSessionOpsMixin:
             self._delete_saved_queue(sid)
             delete_pending_handoff(self.store, sid)
             self._unarchive_sessions({sid})
+            if self.clear_sessions_unread({sid}):
+                await self.broadcast_unread_update()
             self._add_hidden_sessions({sid})
             self.store.delete_session(sid)
             self._remove_from_acp_session_list_cache(sid)
@@ -219,6 +223,8 @@ class ACPSessionOpsMixin:
                 self._runtimes.pop(msid, None)
 
             self._add_hidden_workdir(raw)
+            if self.clear_sessions_unread(matching_sids):
+                await self.broadcast_unread_update()
             self._forget_workdir(raw)
 
             affected_clients: List[WebSocket] = []

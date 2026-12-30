@@ -10,6 +10,7 @@ from .. import config
 from ..push import WebPushManager
 from ..store import SessionStore
 from .state_helpers import EngineStateHelpersMixin
+from .unread import EngineUnreadMixin
 from .transport import (
     WS_CLIENT_QUEUE_MAXSIZE,
     WS_CLOSE_TIMEOUT_SECONDS,
@@ -31,7 +32,7 @@ __all__ = [
 ]
 
 
-class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin):
+class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin, EngineUnreadMixin):
     """Engine-agnostic state, profile metadata, workdir, usage, and queue management."""
 
     def __init__(

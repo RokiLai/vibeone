@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Set, Tuple
+from typing import Any, Callable, Dict, Optional, Set, Tuple
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
@@ -50,6 +50,13 @@ def build_ws_router(
             if getattr(ws, "client_state", WebSocketState.CONNECTED) != WebSocketState.CONNECTED or ws not in manager.clients:
                 return False
             return await manager.send_ws_text(ws, json.dumps(payload_obj, ensure_ascii=False))
+
+        async def _mark_read_if_visible(target_mgr: Any, target_sid: Optional[str]) -> None:
+            if not target_sid or not manager._client_visible.get(ws, True):
+                return
+            if hasattr(target_mgr, "mark_session_read") and target_mgr.mark_session_read(target_sid):
+                await target_mgr.broadcast_unread_update()
+                await target_mgr.broadcast({"type": "sessions_changed"})
 
         pending_tasks: Set[asyncio.Task] = set()
         view_seq = 0
@@ -99,6 +106,7 @@ def build_ws_router(
                         if ws_closed or expected_view_seq != view_seq:
                             return
                         manager.set_client_view(ws, target_mgr.current_profile, target_sid)
+                        await _mark_read_if_visible(target_mgr, target_sid)
                         await _send_json({"type": "snapshot", "data": target_mgr.get_snapshot(sid=target_sid)})
                     except Exception as exc:
                         telemetry_logger.warning(
@@ -119,6 +127,7 @@ def build_ws_router(
                 quote = msg.get("quote") if isinstance(msg.get("quote"), dict) else None
                 if not prompt_text and not images:
                     return
+                await _mark_read_if_visible(mgr, cur_sid)
                 try:
                     if config.is_codex_profile(mgr.current_profile):
                         res = await mgr.send_prompt(
@@ -235,6 +244,7 @@ def build_ws_router(
                             if ws_closed or expected_view_seq != view_seq:
                                 return
                             manager.set_client_view(ws, mgr.current_profile, sid)
+                            await _mark_read_if_visible(mgr, sid)
                             await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=sid)})
                             mgr.schedule_background_resume(
                                 sid,
@@ -264,6 +274,7 @@ def build_ws_router(
                             if ws_closed or expected_view_seq != view_seq:
                                 return
                             manager.set_client_view(ws, mgr.current_profile, loaded_sid)
+                            await _mark_read_if_visible(mgr, loaded_sid)
                             await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=loaded_sid)})
                     except Exception as exc:
                         telemetry_logger.warning(
@@ -392,6 +403,7 @@ def build_ws_router(
                         logger.warning("WS init session %s failed (%s), falling back to %s", init_session, exc, mgr.session_id)
                         view_sid = mgr.session_id
             manager.set_client_view(ws, mgr.current_profile, view_sid)
+            await _mark_read_if_visible(mgr, view_sid)
 
             if not await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=view_sid)}):
                 return
@@ -415,7 +427,10 @@ def build_ws_router(
                         break
                 elif action == "client_visibility":
                     manager.clients.add(ws)
-                    manager._client_visible[ws] = bool(msg.get("visible", True))
+                    is_vis = bool(msg.get("visible", True))
+                    manager._client_visible[ws] = is_vis
+                    if is_vis:
+                        await _mark_read_if_visible(mgr, cur_sid)
                 elif action == "request_snapshot":
                     manager.clients.add(ws)
                     if not await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=cur_sid)}):

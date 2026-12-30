@@ -3,6 +3,7 @@
       if (!lbl) return;
       const p = state.currentProfile || 'default';
       lbl.textContent = state.currentProfileEmail ? `${p} · ${state.currentProfileEmail}` : `账号: ${p}`;
+      if (typeof renderProfileToggleUnreadBadge === 'function') renderProfileToggleUnreadBadge();
     }
 
     function renderProfileList() {
@@ -29,6 +30,7 @@
             ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-fuchsia-500/20 text-fuchsia-300 text-[9px] border border-fuchsia-500/30 shrink-0">Muse</span>'
             : '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
           const busyTag = p.busy_count > 0 ? '<span class="ml-1 px-1 rounded bg-indigo-500/25 text-indigo-300 text-[9px]">运行中</span>' : '';
+          const unreadTag = typeof buildProfileUnreadBadgeHtml === 'function' ? buildProfileUnreadBadgeHtml(p.unread_count) : '';
           let rightLabel = '去登录';
           let rightClass = 'text-amber-300';
           if (isDeleting) {
@@ -68,7 +70,7 @@
                   ${engineTag}
                   <span class="font-medium shrink-0">${escapeHtml(p.name)}</span>
                   <span class="text-[10px] opacity-80 ml-1 truncate">${escapeHtml(sub)}</span>
-                  ${busyTag}
+                  ${busyTag}${unreadTag}
                 </span>
                 <span class="text-[10px] shrink-0 ${rightClass}">${rightLabel}</span>
               </button>

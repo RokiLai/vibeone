@@ -128,6 +128,7 @@
         [/^开启推送失败:\s*(.+)$/, (_, m) => `Failed to enable push: ${m === '请确认使用 HTTPS 访问' ? 'please ensure HTTPS access' : m}`],
         [/^已复制设备码：(.+)$/, (_, c) => `Device code copied: ${c}`],
         [/^「引用」(.+)$/, (_, b) => `[Quote] ${b}`],
+        [/^(\d+) 条未读消息$/, (_, n) => `${n} unread message${Number(n) === 1 ? '' : 's'}`],
         [/^加密中继 \((.+)\)$/, (_, d) => `E2EE Relay (${d === '已配对' ? 'Paired' : d})`],
         [/^已吊销设备 \((\d+)\)$/, (_, n) => `Revoked Devices (${n})`],
         [/^已吊销 · (.+)$/, (_, t) => `Revoked · ${t}`],

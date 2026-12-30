@@ -232,6 +232,9 @@
       const bgPerm = Number(s.bg_perm_count || 0);
       state.bgBusyCount = bgBusy;
       state.bgPermCount = bgPerm;
+      if (s.unread_summary && typeof applyUnreadSummary === 'function') {
+        applyUnreadSummary(s.unread_summary);
+      }
       if (bgPerm > 0) {
         els.bgTasksBadge.className = 'text-[10px] px-1.5 py-0 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35 shrink-0 inline-flex items-center gap-1 active:scale-95 transition';
         els.bgTasksBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-soft-pulse"></span><span>待确认 ${bgPerm}</span>`;

@@ -164,6 +164,7 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         general_dir = config.ensure_general_workdir()
         cur_sid = str(active_session_id or "").strip() or self.session_id
         archived_map = self._get_archived_sessions()
+        unread_map = self.get_unread_map()
         out: List[Dict[str, Any]] = []
         for row in rows:
             sid = str(row["session_id"])
@@ -187,6 +188,7 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
                 "is_current": sid == cur_sid,
                 "is_general": True,
                 "is_archived": is_arch,
+                "unread_count": 0 if is_arch else int(unread_map.get(sid, 0)),
             }
             if is_arch:
                 entry["archived_at"] = float(archived_map.get(sid) or 0.0)
@@ -248,6 +250,8 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         self.muse_store.cancel_thread_messages(clean)
         self.muse_store.delete_thread_key_for_thread(clean)
         self._runtimes.pop(clean, None)
+        if self.clear_sessions_unread({clean}):
+            await self.broadcast_unread_update()
         self.store.delete_session(clean)
         if self.session_id == clean:
             remaining = self.store.list_sessions(limit=1, profile=self.current_profile)

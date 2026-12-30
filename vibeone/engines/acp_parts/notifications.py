@@ -144,6 +144,8 @@ class ACPNotificationsMixin:
                     return
                 rt.active_assistant_id = None
                 self.store.upsert_session(sid, rt.workdir, rt.title, touch=True, profile=self.current_profile)
+                if self.mark_unread_if_unseen(sid):
+                    await self.broadcast_unread_update()
                 await self.broadcast({"type": "sessions_changed"})
                 label = rt.title or sid[:8]
                 last_asst = ""

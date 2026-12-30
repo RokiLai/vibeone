@@ -280,6 +280,8 @@ class CodexTurnsMixin:
                 )
             else:
                 await self.broadcast_status()
+                if not was_cancelled and self.mark_unread_if_unseen(sid):
+                    await self.broadcast_unread_update()
                 await self.broadcast({"type": "sessions_changed"})
                 label = rt.title or "Codex"
                 non_viewers = self._clients_not_viewing_session(sid)

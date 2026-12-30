@@ -233,6 +233,7 @@
             title: s.title,
           });
           if (!sent) return;
+          if (typeof clearLocalSessionUnread === 'function') clearLocalSessionUnread(s.session_id, s.profile || state.currentProfile);
           state.switchingToProfile = ''; state.switchingToSessionId = s.session_id;
           const prevSid = state.currentSessionId;
           if (prevSid && Array.isArray(state.sessionsCache)) {
@@ -300,12 +301,12 @@
         });
         const duplicateName = (dirNameCounts.get(grp.dirName) || 0) > 1;
         const pathHint = duplicateName ? parentPathHint(grp.cwd) : '';
-        let grpPermCount = 0;
-        let grpRunningOnlyCount = 0;
+        let grpPermCount = 0, grpRunningOnlyCount = 0, grpUnreadCount = 0;
         grp.sessions.forEach((s) => {
-          const { sessBusy, sessPerm } = getSessionActivity(s);
+          const { isCurrent, sessBusy, sessPerm } = getSessionActivity(s);
           if (sessPerm > 0) grpPermCount += 1;
           else if (sessBusy) grpRunningOnlyCount += 1;
+          if (typeof getSessionUnreadCount === 'function') grpUnreadCount += getSessionUnreadCount(s, isCurrent);
         });
         const section = document.createElement('div');
         section.className = 'space-y-0.5';
@@ -313,12 +314,10 @@
         // Project Directory Header Row
         const headerRow = document.createElement('div');
         headerRow.className = `group flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg transition ${
-          isBatchDir
-            ? 'bg-amber-500/10'
-            : isCollapsed && grpPermCount > 0
-            ? 'bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25'
-            : isCollapsed && grpRunningOnlyCount > 0
-            ? 'bg-blue-500/10 hover:bg-blue-500/15 border border-blue-500/25'
+          isBatchDir ? 'bg-amber-500/10'
+            : isCollapsed && grpPermCount > 0 ? 'bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25'
+            : isCollapsed && grpRunningOnlyCount > 0 ? 'bg-blue-500/10 hover:bg-blue-500/15 border border-blue-500/25'
+            : isCollapsed && grpUnreadCount > 0 ? 'unread-dir-collapsed'
             : 'hover:bg-card/70'
         }`;
 
@@ -336,6 +335,7 @@
           grpRunningOnlyCount > 0
             ? `<span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-[1px] rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/35 shrink-0" title="${grpRunningOnlyCount} 个会话运行中"><span class="w-1.5 h-1.5 rounded-full bg-blue-400 animate-soft-pulse"></span><span>${grpRunningOnlyCount}</span></span>`
             : '',
+          typeof buildDirUnreadBadgeHtml === 'function' ? buildDirUnreadBadgeHtml(grpUnreadCount) : '',
         ].join('');
 
         const toggleBtn = document.createElement('button');
@@ -348,7 +348,7 @@
           ${typeof getSidebarGroupIconSvg === 'function' ? getSidebarGroupIconSvg(grp, folderIconColor) : `<svg class="w-3.5 h-3.5 shrink-0 ${folderIconColor}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/></svg>`}
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 min-w-0">
-              <span class="text-xs font-semibold ${grp.hasCurrent || grpPermCount > 0 || grpRunningOnlyCount > 0 ? 'text-slate-100' : 'text-slate-300'} truncate">${escapeHtml(grp.dirName)}</span>
+              <span class="text-xs font-semibold ${grp.hasCurrent || grpPermCount > 0 || grpRunningOnlyCount > 0 || grpUnreadCount > 0 ? 'text-slate-100' : 'text-slate-300'} truncate">${escapeHtml(grp.dirName)}</span>
               ${grp.sessions.length > 0 ? `<span class="text-[10px] text-slate-500 shrink-0">${grp.sessions.length}</span>` : ''}
               ${dirStatusBadges}
             </div>
@@ -427,24 +427,22 @@
             setSbAttrs(itemBtn, 'open-session', 'data-sid', s.session_id);
             const rel = formatRelativeTime(s.updated_at);
             const { sessBusy, sessPerm } = getSessionActivity(s);
+            const sessUnread = typeof getSessionUnreadCount === 'function' ? getSessionUnreadCount(s, isCurrent) : 0;
             const hit = activeHits.get(s.session_id);
             const leftIndicator = isBatchDir
-              ? `<span class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
-                  isSelected
-                    ? 'bg-amber-500 border-amber-400 text-slate-950'
-                    : 'border-slate-600 bg-bg/80 text-transparent'
-                }"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg></span>`
-              : sessPerm > 0
-              ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-400 animate-soft-pulse"></span>'
-              : sessBusy
-              ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-blue-400 animate-soft-pulse"></span>'
-              : isCurrent
-              ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-emerald-400"></span>'
+              ? `<span class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${isSelected ? 'bg-amber-500 border-amber-400 text-slate-950' : 'border-slate-600 bg-bg/80 text-transparent'}"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg></span>`
+              : sessPerm > 0 ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-400 animate-soft-pulse"></span>'
+              : sessBusy ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-blue-400 animate-soft-pulse"></span>'
+              : isCurrent ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-emerald-400"></span>'
+              : sessUnread > 0 ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-rose-500"></span>'
               : '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-slate-600/70"></span>';
+            const unreadPill = typeof buildSessionUnreadBadgeHtml === 'function' ? buildSessionUnreadBadgeHtml(sessUnread) : '';
             const rightBadge = sessPerm > 0
-              ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35 shrink-0">待确认</span>'
+              ? `<span class="inline-flex items-center gap-1 shrink-0">${unreadPill}<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35">待确认</span></span>`
               : sessBusy
-              ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/35 shrink-0">运行中</span>'
+              ? `<span class="inline-flex items-center gap-1 shrink-0">${unreadPill}<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/35">运行中</span></span>`
+              : unreadPill
+              ? `<span class="inline-flex items-center gap-1.5 shrink-0">${rel ? `<span class="text-[10px] text-slate-500">${escapeHtml(rel)}</span>` : ''}${unreadPill}</span>`
               : (rel ? `<span class="text-[10px] text-slate-500 shrink-0">${escapeHtml(rel)}</span>` : '');
             const snippetHtml =
               !isBatchDir && hit && hit.snippet
@@ -458,7 +456,7 @@
               <div class="flex items-center justify-between gap-2 min-w-0">
                 <div class="flex items-center gap-2 min-w-0 flex-1">
                   ${leftIndicator}
-                  <span class="text-xs ${isCurrent || isSelected ? 'font-medium text-white' : 'text-slate-300'} truncate">${escapeHtml(s.title || '新会话')}</span>
+                  <span class="text-xs ${isCurrent || isSelected || sessUnread > 0 ? 'font-medium text-white' : 'text-slate-300'} truncate">${escapeHtml(s.title || '新会话')}</span>
                 </div>
                 ${rightBadge}
               </div>
