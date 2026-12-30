@@ -136,13 +136,16 @@ class StoreSearchMixin:
         if total_indexed > 0:
             self._conn.execute("INSERT INTO items_fts(items_fts) VALUES('optimize')")
 
-    def _upsert_fts5_item(self, seq: int, item: Dict[str, Any]) -> None:
+    def _upsert_fts5_item(
+        self, seq: int, item: Dict[str, Any], conn: Optional[sqlite3.Connection] = None
+    ) -> None:
         if not self._fts5_enabled:
             return
-        self._conn.execute("DELETE FROM items_fts WHERE rowid = ?", (seq,))
+        db = conn or self._conn
+        db.execute("DELETE FROM items_fts WHERE rowid = ?", (seq,))
         text = self._extract_item_search_text(item, for_index=True)
         if text:
-            self._conn.execute(
+            db.execute(
                 "INSERT INTO items_fts (rowid, content) VALUES (?, ?)",
                 (seq, text),
             )

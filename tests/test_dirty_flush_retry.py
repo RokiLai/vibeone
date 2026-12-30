@@ -199,6 +199,83 @@ class TestDirtyFlushRetry(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_meta_cache_returns_isolated_copies_and_skips_unchanged_writes(self) -> None:
+        store = SessionStore(Path(":memory:"))
+        try:
+            store.set_meta("hidden_sessions", ["a", "b"])
+            first = store.get_meta("hidden_sessions", [])
+            self.assertEqual(first, ["a", "b"])
+            first.append("mutated")
+            self.assertEqual(store.get_meta("hidden_sessions", []), ["a", "b"])
+
+            # Writing identical value should be a no-op (no error even if we inspect DB directly).
+            store.set_meta("hidden_sessions", ["a", "b"])
+            self.assertEqual(store.get_meta("hidden_sessions", []), ["a", "b"])
+            self.assertEqual(store.get_meta("missing_key", "fallback"), "fallback")
+            self.assertEqual(store.get_meta("missing_key", "fallback2"), "fallback2")
+        finally:
+            store._conn.close()
+
+    def test_file_backed_async_flush_runs_off_loop_and_preserves_mid_flight_mutations(self) -> None:
+        import threading
+
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                db_path = Path(tmp) / "sessions.db"
+                store = SessionStore(db_path)
+                store.upsert_session("s1", workdir=tmp, title="S1")
+                harness = _Harness(store, interval=0.02)
+                main_tid = threading.get_ident()
+                worker_tids = []
+                first_entered = threading.Event()
+                allow_finish = threading.Event()
+                real_upsert = store.upsert_items
+
+                def slow_upsert(entries):
+                    worker_tids.append(threading.get_ident())
+                    if len(worker_tids) == 1:
+                        first_entered.set()
+                        allow_finish.wait(timeout=2.0)
+                    return real_upsert(entries)
+
+                store.upsert_items = slow_upsert  # type: ignore[method-assign]
+                try:
+                    harness._add_or_update_item(
+                        {"id": "m1", "type": "assistant", "text": "v1", "ts": 1.0},
+                        sid="s1",
+                        deferred=True,
+                    )
+                    # Wait deterministically until worker thread is mid-flight in first flush.
+                    deadline = asyncio.get_running_loop().time() + 1.0
+                    while not first_entered.is_set() and asyncio.get_running_loop().time() < deadline:
+                        await asyncio.sleep(0.005)
+                    self.assertTrue(first_entered.is_set())
+
+                    # Mutate the same item in-place while first flush is running.
+                    harness._add_or_update_item(
+                        {"id": "m1", "type": "assistant", "text": "v1+v2", "ts": 1.0},
+                        sid="s1",
+                        deferred=True,
+                    )
+                    allow_finish.set()
+
+                    deadline = asyncio.get_running_loop().time() + 1.0
+                    while (len(worker_tids) < 2 or harness._dirty_items) and asyncio.get_running_loop().time() < deadline:
+                        await asyncio.sleep(0.01)
+
+                    self.assertGreaterEqual(len(worker_tids), 2)
+                    self.assertTrue(all(tid != main_tid for tid in worker_tids))
+                    self.assertEqual(len(harness._dirty_items), 0)
+                    items = store.load_items("s1")
+                    self.assertEqual(len(items), 1)
+                    self.assertEqual(items[0]["text"], "v1+v2")
+                finally:
+                    allow_finish.set()
+                    harness._cancel_dirty_flush_handle()
+                    store._conn.close()
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

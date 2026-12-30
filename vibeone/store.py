@@ -1,6 +1,8 @@
+import copy
 import json
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -11,6 +13,7 @@ from .store_items import StoreItemsPaginationMixin
 from .store_search import StoreSearchMixin
 
 logger = config.logger
+_META_MISSING = object()
 
 # ---------------------------------------------------------------------------
 # SQLite Event / Item Persistence
@@ -22,9 +25,12 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
 
     def __init__(self, db_path: Path):
         self.db_path = db_path
+        self._owner_thread_id = threading.get_ident()
+        self._meta_cache: Dict[str, Any] = {}
         self._sessions_with_items_cache: Optional[Set[str]] = None
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL;")
+        self._conn.execute("PRAGMA busy_timeout=5000;")
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS items (
@@ -231,28 +237,45 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
             self._sessions_with_items_cache.discard(session_id)
 
     def set_meta(self, key: str, value: Any) -> None:
+        cached = self._meta_cache.get(key, _META_MISSING)
+        if cached is not _META_MISSING and type(cached) is type(value) and cached == value:
+            return
         self._conn.execute(
             "INSERT INTO meta (key, value) VALUES (?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, json.dumps(value, ensure_ascii=False)),
         )
         self._conn.commit()
+        self._meta_cache[key] = copy.deepcopy(value)
 
     def get_meta(self, key: str, default: Any = None) -> Any:
+        if key in self._meta_cache:
+            cached = self._meta_cache[key]
+            return default if cached is _META_MISSING else copy.deepcopy(cached)
         row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         if not row:
+            self._meta_cache[key] = _META_MISSING
             return default
         try:
-            return json.loads(row[0])
+            parsed = json.loads(row[0])
         except Exception:
             return default
+        self._meta_cache[key] = copy.deepcopy(parsed)
+        return parsed
 
-    def _upsert_item_no_commit(self, session_id: str, item: Dict[str, Any], now: float) -> None:
+    def _upsert_item_no_commit(
+        self,
+        session_id: str,
+        item: Dict[str, Any],
+        now: float,
+        conn: Optional[sqlite3.Connection] = None,
+    ) -> None:
+        db = conn or self._conn
         item_id = item["id"]
         item_type = item["type"]
         created_at = item.get("ts", now)
         payload = json.dumps(item, ensure_ascii=False)
-        self._conn.execute(
+        db.execute(
             """
             INSERT INTO items (item_id, session_id, item_type, payload, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?)
@@ -263,12 +286,12 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
             (item_id, session_id, item_type, payload, created_at, now),
         )
         if self._fts5_enabled:
-            row = self._conn.execute(
+            row = db.execute(
                 "SELECT seq FROM items WHERE item_id = ?",
                 (item_id,),
             ).fetchone()
             if row:
-                self._upsert_fts5_item(int(row[0]), item)
+                self._upsert_fts5_item(int(row[0]), item, conn=db)
 
     def upsert_item(self, session_id: str, item: Dict[str, Any]) -> None:
         now = time.time()
@@ -282,9 +305,21 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
         if not entries:
             return
         now = time.time()
-        with self._conn:
-            for session_id, item in entries:
-                self._upsert_item_no_commit(session_id, item, now)
+        use_separate = str(self.db_path) != ":memory:" and threading.get_ident() != self._owner_thread_id
+        if use_separate:
+            conn = sqlite3.connect(str(self.db_path))
+            try:
+                conn.execute("PRAGMA busy_timeout=5000;")
+                conn.execute("PRAGMA synchronous=NORMAL;")
+                with conn:
+                    for session_id, item in entries:
+                        self._upsert_item_no_commit(session_id, item, now, conn=conn)
+            finally:
+                conn.close()
+        else:
+            with self._conn:
+                for session_id, item in entries:
+                    self._upsert_item_no_commit(session_id, item, now)
         if self._sessions_with_items_cache is not None:
             for session_id, _ in entries:
                 if session_id:

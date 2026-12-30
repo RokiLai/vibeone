@@ -34,7 +34,10 @@ class EngineStateHelpersMixin:
         raw = self.store.get_meta("session_usage", {})
         if not isinstance(raw, dict):
             raw = {}
-        raw[sid] = {"used": used, "size": size}
+        next_entry = {"used": used, "size": size}
+        if raw.get(sid) == next_entry:
+            return
+        raw[sid] = next_entry
         if len(raw) > 200:
             for old_key in list(raw.keys())[:-200]:
                 raw.pop(old_key, None)

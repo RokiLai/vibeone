@@ -304,7 +304,7 @@ class CodexProtocolMixin:
                 existing = rt.items_by_id.get(ui_item["id"])
                 if existing and not ui_item.get("output") and existing.get("output"):
                     ui_item["output"] = existing["output"]
-                self._add_or_update_item(ui_item, sid=sid)
+                self._add_or_update_item(ui_item, sid=sid, deferred=True)
                 await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
             elif ui_item["type"] == "assistant":
                 if ui_item.get("kind") == "image_generation":
@@ -313,18 +313,18 @@ class CodexProtocolMixin:
                     existing = rt.items_by_id.get(ui_item["id"])
                     if existing and existing.get("ts"):
                         ui_item["ts"] = existing["ts"]
-                    self._add_or_update_item(ui_item, sid=sid)
+                    self._add_or_update_item(ui_item, sid=sid, deferred=True)
                     await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
                 elif method == "item/completed":
                     if ui_item.get("text") or ui_item.get("images"):
                         existing = rt.items_by_id.get(ui_item["id"])
                         if not existing or (ui_item.get("images") and not existing.get("images")):
-                            self._add_or_update_item(ui_item, sid=sid)
+                            self._add_or_update_item(ui_item, sid=sid, deferred=True)
                             await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
                     rt.active_assistant_id = None
             elif ui_item["type"] == "thought" and method == "item/completed":
                 if ui_item.get("text") and not rt.items_by_id.get(ui_item["id"]):
-                    self._add_or_update_item(ui_item, sid=sid)
+                    self._add_or_update_item(ui_item, sid=sid, deferred=True)
                     await self.broadcast({"type": "item_upsert", "data": ui_item}, sid=target_sid)
                 rt.active_thought_id = None
 
