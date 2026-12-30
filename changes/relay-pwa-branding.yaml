@@ -1,0 +1,15 @@
+task: relay-pwa-branding
+allowed_paths:
+  - changes/relay-pwa-branding.yaml
+  - scripts/build_web.py
+  - vibeone/relay_branding.py
+  - tests/test_relay_branding.py
+  - ../vibeone-relay/scripts/sync_web_dist.sh
+  - web_dist/**
+  - ../vibeone-relay/web_dist/**
+scope: Give the staged Relay PWA a distinct install name and R badge in both sync paths.
+verification:
+  - scope and dependency checks
+  - build and sync tests
+  - full unittest discovery
+  - changed line coverage

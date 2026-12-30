@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from vibeone.relay_branding import apply_relay_branding  # noqa: E402
 from vibeone.web_build import build_web_dist  # noqa: E402
 
 
@@ -45,6 +46,8 @@ def _sync_dir(src: Path, dst: Path) -> None:
     backup = dst.parent / f".{dst.name}.backup-{stamp}"
     try:
         shutil.copytree(src, staging)
+        if (staging / "manifest.json").is_file() or (staging / "build-meta.json").is_file():
+            apply_relay_branding(staging)
         _verify_dist(staging)
         if dst.exists():
             os.rename(dst, backup)
