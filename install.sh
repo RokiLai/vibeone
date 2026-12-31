@@ -213,8 +213,22 @@ def detect(host, port):
         if not control:
             parent = query("ps", "-p", str(pid), "-o", "ppid=")
             shell = query("ps", "-p", parent, "-o", "comm=")
-            if Path(shell).name.lstrip("-") not in ("bash", "zsh", "sh", "fish", "dash"):
-                sys.exit("Unknown supervisor. Stop the service manually before upgrading.")
+            name = Path(shell).name.lstrip("-")
+            detached = False
+            if parent == "1":
+                if sys.platform == "darwin":
+                    detached = name == "launchd"
+                elif sys.platform.startswith("linux"):
+                    detached = name in ("systemd", "init", "tini", "dumb-init")
+            elif sys.platform.startswith("linux") and name == "systemd":
+                parent_cmd = query("ps", "-p", parent, "-o", "command=")
+                detached = "--user" in parent_cmd.split()
+            allowed = ("bash", "zsh", "sh", "fish", "dash", "tmux", "tmux: server", "screen", "SCREEN")
+            if not detached and name not in allowed:
+                sys.exit(
+                    f"Unknown supervisor (PID {pid}, parent {parent or '?'} {name or '?'}). "
+                    "Stop the service manually before upgrading."
+                )
         return pid, fingerprint, control
 
 

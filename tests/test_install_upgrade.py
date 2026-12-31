@@ -257,8 +257,23 @@ class ServiceDetectionTest(unittest.TestCase):
             self.assertEqual(self.app["detect"](self.host, self.port), (self.pid, "same", None))
         self.app["sys"].platform = "darwin"
         self.app["query"].side_effect = answers[:-1] + ["supervisor"]
-        with self.assertRaisesRegex(SystemExit, "Unknown supervisor"):
+        with self.assertRaisesRegex(SystemExit, r"Unknown supervisor \(PID 98765, parent 123 supervisor\)"):
             self.app["detect"](self.host, self.port)
+        # Detached/orphaned background processes and terminal multiplexers are safe to restart.
+        self.app["query"].side_effect = answers[:-2] + ["1", "/sbin/launchd"]
+        self.assertEqual(self.app["detect"](self.host, self.port), (self.pid, "same", None))
+        self.app["query"].side_effect = answers[:-2] + ["222", "tmux: server"]
+        self.assertEqual(self.app["detect"](self.host, self.port), (self.pid, "same", None))
+        self.app["sys"].platform = "linux"
+        with mock.patch.object(Path, "read_text", return_value="0::/user.slice/session-1.scope"):
+            self.app["query"].side_effect = answers[1:-2] + ["1", "systemd"]
+            self.assertEqual(self.app["detect"](self.host, self.port), (self.pid, "same", None))
+            self.app["query"].side_effect = answers[1:-2] + ["500", "systemd", "/lib/systemd/systemd --user"]
+            self.assertEqual(self.app["detect"](self.host, self.port), (self.pid, "same", None))
+            self.app["query"].side_effect = answers[1:-2] + ["1", "supervisord"]
+            with self.assertRaisesRegex(SystemExit, r"Unknown supervisor \(PID 98765, parent 1 supervisord\)"):
+                self.app["detect"](self.host, self.port)
+        self.app["sys"].platform = "darwin"
         for results in [["n/other", command], [answers[0], "python unrelated.py"]]:
             self.app["query"].side_effect = results
             with self.assertRaisesRegex(SystemExit, "Cannot verify VibeOne"):
