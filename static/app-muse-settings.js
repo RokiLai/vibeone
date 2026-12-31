@@ -5,6 +5,18 @@
       let currentBaseUrl = '';
       let lastGeneratedKey = '';
       let currentEnabled = false;
+      let ready = false;
+      let changing = false;
+      const label = zh => document.documentElement.lang === 'en' ? window.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN[zh] : zh;
+      const inAccount = () => document.body.dataset.vibeoneRelay === '1' && window.VibeAccountWorkspace?.signedIn;
+
+      function clearKey() {
+        lastGeneratedKey = '';
+        $('muse-settings-key-box')?.classList.add('hidden');
+        const node = $('muse-settings-key-text');
+        if (node) node.textContent = '';
+      }
+
 
       function fmtRelative(ts) {
         const sec = Math.max(0, Math.floor(Date.now() / 1000 - Number(ts || 0)));
@@ -17,15 +29,16 @@
       function syncEntryVisibility() {
         const entry = $('settings-muse-entry');
         if (!entry) return;
-        const isRelay = typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.isRelayMode();
+        const isRelay = inAccount();
         entry.classList.toggle('hidden', !isRelay);
         if (isRelay) {
-          VibeRelayMuse.checkStatus(true).then((st) => applyStatus(st)).catch(() => {});
+          refresh();
         }
       }
 
       function applyStatus(st) {
-        const enabled = Boolean(st && st.enabled);
+        ready = Boolean(st?.authenticated);
+        const enabled = ready && Boolean(st.enabled);
         currentEnabled = enabled;
         currentBaseUrl = (st && st.base_url) || '';
         const badge = $('settings-muse-badge');
@@ -58,17 +71,32 @@
           }
         }
         if (urlBox) urlBox.classList.toggle('hidden', !enabled || !currentBaseUrl);
-        if (urlText && currentBaseUrl) urlText.textContent = currentBaseUrl;
+        if (urlText) urlText.textContent = enabled ? currentBaseUrl : '';
+        if (!enabled) clearKey();
+        if (!ready && act) act.textContent = label('请重新登录中继账号后再试。');
+        if (btnRotate) btnRotate.disabled = !ready || changing;
+        let chat = $('btn-muse-open-chat');
+        if (btnRotate && !chat) {
+          chat = document.createElement('button');
+          chat.type = 'button';
+          chat.id = 'btn-muse-open-chat';
+          chat.textContent = label('进入 Muse 聊天');
+          chat.className = btnRotate.className;
+          chat.onclick = () => window.VibeAccountWorkspace.openMuse();
+          btnRotate.before(chat);
+        }
+        if (chat) chat.classList.toggle('hidden', !enabled || window.VibeAccountWorkspace?.cloud);
         if (btnRotate) btnRotate.textContent = enabled ? '重置 API Key' : '开启并生成 API Key';
         if (btnDisable) btnDisable.classList.toggle('hidden', !enabled);
       }
 
       async function refresh() {
-        const keyBox = $('muse-settings-key-box');
-        if (keyBox && !lastGeneratedKey) keyBox.classList.add('hidden');
-        if (typeof VibeRelayMuse === 'undefined' || !VibeRelayMuse.isRelayMode()) return;
+        clearKey();
+        ready = false;
+        if ($('btn-muse-rotate-key')) $('btn-muse-rotate-key').disabled = true;
+        if (!inAccount()) return;
         const st = await VibeRelayMuse.checkStatus(true).catch(() => null);
-        applyStatus(st || { enabled: false });
+        if (!changing) applyStatus(st);
       }
 
       async function copyText(text, okMsg) {
@@ -81,61 +109,50 @@
       }
 
       async function rotateKey() {
-        if (typeof VibeRelayMuse === 'undefined') return;
+        if (!inAccount() || !ready || changing) return;
         const btn = $('btn-muse-rotate-key');
         if (currentEnabled && !window.confirm('重置后旧 API Key 将立即失效，需在 Muse 侧更新新 Key，确认继续？')) {
           return;
         }
         if (btn) btn.disabled = true;
         try {
-          const tok = await VibeRelayMuse.ensureTokenViaHost();
-          if (!tok) throw new Error('尚未获取到中继会话，请确认已登录中继');
-          const res = await window.fetch(`${VibeRelayMuse.getRelayBase()}/relay/muse/key/rotate`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${tok}` },
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.api_key) throw new Error(data.detail || '生成 API Key 失败');
+          changing = true;
+          const data = await VibeRelayMuse.changeSettings('key/rotate');
+          if (!data.api_key) throw new Error('生成 API Key 失败');
           lastGeneratedKey = data.api_key;
-          VibeRelayMuse.setCachedEnabled(true);
           applyStatus(data);
           const keyBox = $('muse-settings-key-box');
           const keyText = $('muse-settings-key-text');
           if (keyText) keyText.textContent = lastGeneratedKey;
           if (keyBox) keyBox.classList.remove('hidden');
-          if (typeof loadProfiles === 'function') loadProfiles();
+          if (window.VibeAccountWorkspace.credential && typeof loadProfiles === 'function') loadProfiles();
           showToast('已生成新的 Muse API Key');
         } catch (err) {
-          showToast(err?.message || '操作失败', true);
+          showToast(label('请重新登录中继账号后再试。'), true);
         } finally {
+          changing = false;
           if (btn) btn.disabled = false;
+          if ($('btn-muse-rotate-key')) $('btn-muse-rotate-key').disabled = !ready;
         }
       }
 
       async function disableMuse() {
-        if (typeof VibeRelayMuse === 'undefined') return;
+        if (!inAccount() || !ready || changing) return;
         if (!window.confirm('确定停用 Muse 接入吗？（历史会话会保留，之后可重新生成 Key 恢复）')) return;
         const btn = $('btn-muse-disable');
         if (btn) btn.disabled = true;
         try {
-          const tok = await VibeRelayMuse.ensureTokenViaHost();
-          if (!tok) throw new Error('尚未获取到中继会话');
-          const res = await window.fetch(`${VibeRelayMuse.getRelayBase()}/relay/muse/disable`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${tok}` },
-          });
-          if (!res.ok) throw new Error('停用失败');
-          lastGeneratedKey = '';
-          const keyBox = $('muse-settings-key-box');
-          if (keyBox) keyBox.classList.add('hidden');
-          VibeRelayMuse.setCachedEnabled(false);
-          applyStatus({ enabled: false });
-          if (typeof loadProfiles === 'function') loadProfiles();
+          changing = true;
+          const data = await VibeRelayMuse.changeSettings('disable');
+          applyStatus(data);
+          if (window.VibeAccountWorkspace.credential && typeof loadProfiles === 'function') loadProfiles();
           showToast('已停用 Muse 接入');
         } catch (err) {
-          showToast(err?.message || '停用失败', true);
+          showToast(label('请重新登录中继账号后再试。'), true);
         } finally {
+          changing = false;
           if (btn) btn.disabled = false;
+          if ($('btn-muse-rotate-key')) $('btn-muse-rotate-key').disabled = !ready;
         }
       }
 
@@ -155,5 +172,10 @@
         copyText(guide, '已复制接入说明（不含密钥），可直接发给 Muse');
       });
 
+      const modal = $('settings-modal');
+      if (modal) new MutationObserver(() => {
+        if (modal.classList.contains('hidden')) clearKey();
+      }).observe(modal, {attributes:true, attributeFilter:['class']});
+      window.addEventListener('pagehide', clearKey);
       return { syncEntryVisibility, refresh };
     })();

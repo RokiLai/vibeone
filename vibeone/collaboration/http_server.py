@@ -25,6 +25,61 @@ class LocalServer(uvicorn.Server):
         pass
 
 
+class HubServer:
+    """Shared loopback HTTP server serving multiple concurrent parent sessions."""
+
+    def __init__(self, app, port=8776):
+        self.app = app
+        self.requested_port = port
+        self.port = None
+        self._sock = None
+        self._server = None
+        self._runner = None
+
+    async def start(self):
+        if self._runner is not None:
+            return self.port
+        sock = socket.socket()
+        try:
+            sock.bind(("127.0.0.1", self.requested_port))
+            sock.listen()
+        except OSError:
+            sock.close()
+            logger.warning("Local delegation hub disabled: cannot bind port %s", self.requested_port)
+            return None
+        server = LocalServer(uvicorn.Config(
+            self.app, lifespan="off", log_config=None, access_log=False, proxy_headers=False,
+            ws="none", timeout_graceful_shutdown=3,
+        ))
+        runner = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            while not server.started:
+                if runner.done():
+                    await runner
+                    raise RuntimeError("Delegation hub failed to start")
+                await asyncio.sleep(0.01)
+        except Exception:
+            sock.close()
+            raise
+        self._sock = sock
+        self._server = server
+        self._runner = runner
+        self.port = sock.getsockname()[1]
+        return self.port
+
+    async def stop(self):
+        if self._runner is None:
+            return
+        server, runner, sock = self._server, self._runner, self._sock
+        self._server = self._runner = self._sock = None
+        self.port = None
+        server.should_exit = True
+        try:
+            await runner
+        finally:
+            sock.close()
+
+
 @asynccontextmanager
 async def listener(pool, env=os.environ, *, control=None):
     parent_id = env.get("VIBEONE_DELEGATION_SESSION")

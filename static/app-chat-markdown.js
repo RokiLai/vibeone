@@ -226,6 +226,9 @@
         wrap.appendChild(header);
         wrap.appendChild(pre);
       });
+      if (typeof decorateMarkdownMermaid === 'function') {
+        decorateMarkdownMermaid(container, { streaming: skipHighlight });
+      }
     }
 
     // =========================================================================

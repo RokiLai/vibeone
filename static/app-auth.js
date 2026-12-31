@@ -11,6 +11,7 @@
     };
 
     async function handleOpenSessionDeepLink(targetSid, targetProfile) {
+      if (targetProfile === 'muse' && !window.VibeAccountWorkspace) return;
       if (targetProfile && targetProfile !== state.currentProfile) {
         await switchProfile(targetProfile);
       }
@@ -185,165 +186,6 @@
     });
 
     // =========================================================================
-    // Auth Flow & Passkey (WebAuthn / iCloud Keychain)
-    // =========================================================================
-    function b64urlToBuf(b64url) {
-      const pad = '='.repeat((4 - (b64url.length % 4)) % 4);
-      const b64 = (b64url + pad).replace(/-/g, '+').replace(/_/g, '/');
-      const raw = atob(b64);
-      const buf = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
-      return buf.buffer;
-    }
-
-    function bufToB64url(buf) {
-      const bytes = new Uint8Array(buf);
-      let str = '';
-      for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
-      return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    }
-
-    function supportsPasskey() {
-      return Boolean(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
-    }
-
-    async function refreshPasskeyLoginAvailability() {
-      if (!els.btnPasskeyLogin) return;
-      if (!supportsPasskey()) {
-        els.btnPasskeyLogin.classList.add('hidden');
-        return;
-      }
-      try {
-        const res = await apiFetch('/api/auth/passkey/status', { credentials: 'same-origin' });
-        const data = res.ok ? await res.json() : { enabled: false };
-        if (data.enabled) {
-          els.btnPasskeyLogin.classList.remove('hidden');
-        } else {
-          els.btnPasskeyLogin.classList.add('hidden');
-        }
-      } catch (_) {
-        els.btnPasskeyLogin.classList.add('hidden');
-      }
-    }
-
-    async function refreshPasskeyBindStatus() {
-      if (!els.settingsPasskeySection) return;
-      const isRelay = typeof VibeTransport !== 'undefined' && VibeTransport.getMode() === 'relay';
-      els.settingsPasskeySection.classList.toggle('hidden', isRelay);
-    }
-
-    async function loginWithPasskey() {
-      if (!supportsPasskey()) return;
-      try {
-        const optRes = await apiFetch('/api/auth/passkey/login/options', {
-          method: 'POST',
-          credentials: 'same-origin',
-        });
-        if (!optRes.ok) {
-          showAuthOverlay('尚未绑定 Passkey，请先用密钥解锁');
-          return;
-        }
-        const opts = await optRes.json();
-        opts.challenge = b64urlToBuf(opts.challenge);
-        if (Array.isArray(opts.allowCredentials)) {
-          opts.allowCredentials = opts.allowCredentials.map((c) => ({
-            ...c,
-            id: b64urlToBuf(c.id),
-          }));
-        }
-        const assertion = await navigator.credentials.get({ publicKey: opts });
-        if (!assertion) return;
-
-        const verifyRes = await apiFetch('/api/auth/passkey/login/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({
-            id: assertion.id,
-            authenticatorData: bufToB64url(assertion.response.authenticatorData),
-            clientDataJSON: bufToB64url(assertion.response.clientDataJSON),
-            signature: bufToB64url(assertion.response.signature),
-          }),
-        });
-        if (!verifyRes.ok) {
-          showAuthOverlay('Passkey 验证失败，请重试');
-          return;
-        }
-        state.manualClose = false;
-        els.authOverlay.classList.add('hidden');
-        if (typeof VibeDirectPasskeyQr !== 'undefined' && typeof VibeDirectPasskeyQr.stopDirectQrLoginPolling === 'function') {
-          VibeDirectPasskeyQr.stopDirectQrLoginPolling();
-        }
-        const directQrBox = document.getElementById('direct-login-qr-box');
-        if (directQrBox) directQrBox.classList.add('hidden');
-        connectWs();
-        initWebPush();
-        refreshPasskeyBindStatus();
-        if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingDirectLoginApprove === 'function') {
-          VibeQrScanner.checkPendingDirectLoginApprove();
-        }
-        if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingRelayApproveInDirectMode === 'function') {
-          VibeQrScanner.checkPendingRelayApproveInDirectMode();
-        }
-      } catch (err) {
-        if (err && err.name === 'NotAllowedError') return;
-        showAuthOverlay('Passkey 解锁已取消或失败');
-      }
-    }
-
-    async function registerPasskey() {
-      if (!supportsPasskey()) {
-        showToast('当前环境不支持 Passkey（需 HTTPS 或 localhost）', true);
-        return;
-      }
-      try {
-        const optRes = await apiFetch('/api/auth/passkey/register/options', {
-          method: 'POST',
-          credentials: 'same-origin',
-        });
-        if (!optRes.ok) {
-          showToast('获取 Passkey 注册参数失败', true);
-          return;
-        }
-        const opts = await optRes.json();
-        opts.challenge = b64urlToBuf(opts.challenge);
-        opts.user.id = b64urlToBuf(opts.user.id);
-        if (Array.isArray(opts.excludeCredentials)) {
-          opts.excludeCredentials = opts.excludeCredentials.map((c) => ({
-            ...c,
-            id: b64urlToBuf(c.id),
-          }));
-        }
-        const cred = await navigator.credentials.create({ publicKey: opts });
-        if (!cred) return;
-
-        const verifyRes = await apiFetch('/api/auth/passkey/register/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({
-            id: cred.id,
-            attestationObject: bufToB64url(cred.response.attestationObject),
-            clientDataJSON: bufToB64url(cred.response.clientDataJSON),
-            label: navigator.platform || 'Device Passkey',
-          }),
-        });
-        if (!verifyRes.ok) {
-          showToast('Passkey 绑定失败，请重试', true);
-          return;
-        }
-        showToast('Passkey 绑定成功，下次可直接面容/钥匙串解锁');
-        refreshPasskeyBindStatus();
-      } catch (err) {
-        if (err && err.name === 'NotAllowedError') return;
-        if (err && err.name === 'InvalidStateError') {
-          showToast('当前设备已绑定过此 Passkey');
-          return;
-        }
-        showToast('Passkey 绑定失败', true);
-      }
-    }
-
     function showOfflineOverlay(detail = '', opts = {}) {
       els.authOverlay.classList.add('hidden');
       const isPairedRelay = typeof VibeTransport !== 'undefined'
@@ -351,17 +193,10 @@
         && typeof VibeRelay !== 'undefined'
         && Boolean(VibeRelay.loadCredentials && VibeRelay.loadCredentials());
       const rejected = Boolean(opts && opts.rejected);
-      const pairBox = document.getElementById('offline-relay-pair-box');
-      const btnShowPair = document.getElementById('btn-offline-show-pair');
-      if (pairBox && btnShowPair) {
-        const collapsePair = isPairedRelay && !rejected;
-        pairBox.classList.toggle('hidden', collapsePair);
-        btnShowPair.classList.toggle('hidden', !collapsePair);
-      }
       if (els.offlineOverlay) {
         if (els.offlineDetail) {
           if (rejected) {
-            els.offlineDetail.textContent = detail || '当前设备授权已失效或已被吊销，请使用 Passkey 或手机扫码重新连接。';
+            els.offlineDetail.textContent = detail || '设备授权已失效，请重新登录中继账号。';
           } else if (isPairedRelay) {
             const devId = VibeTransport.getConfig().deviceId || '';
             els.offlineDetail.textContent = detail || `已连接本机${devId ? `（${devId}）` : ''}，正在等待本机上线或网络恢复，无需重新验证。`;
@@ -385,20 +220,15 @@
     }
 
     function showAuthOverlay(errorMsg = '') {
-      hideOfflineOverlay();
-      els.authOverlay.classList.remove('hidden');
-      if (errorMsg) {
-        els.authError.textContent = errorMsg;
-        els.authError.classList.remove('hidden');
-      } else {
-        els.authError.classList.add('hidden');
-      }
-      refreshPasskeyLoginAvailability();
+      if (window.VibeAccountWorkspace?.signedIn) return window.VibeAccountWorkspace.leave();
+      showOfflineOverlay(errorMsg);
     }
 
     let _bootingAuth = false;
     async function checkAuthAndBoot() {
       if (_bootingAuth) return;
+      if (window.VibeAccountWorkspace && !window.VibeAccountWorkspace.credential &&
+          !VibeRelay.loadCredentials()) return;
       _bootingAuth = true;
       if (els.btnOfflineRetry) {
         els.btnOfflineRetry.disabled = true;
@@ -411,23 +241,8 @@
           state.manualClose = false;
           hideOfflineOverlay();
           els.authOverlay.classList.add('hidden');
-          if (typeof VibeDirectPasskeyQr !== 'undefined' && typeof VibeDirectPasskeyQr.stopDirectQrLoginPolling === 'function') {
-            VibeDirectPasskeyQr.stopDirectQrLoginPolling();
-          }
-          const directQrBox = document.getElementById('direct-login-qr-box');
-          if (directQrBox) directQrBox.classList.add('hidden');
           connectWs();
           initWebPush();
-          refreshPasskeyBindStatus();
-          if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingDirectLoginApprove === 'function') {
-            VibeQrScanner.checkPendingDirectLoginApprove();
-          }
-          if (typeof VibeQrScanner !== 'undefined' && typeof VibeQrScanner.checkPendingRelayApproveInDirectMode === 'function') {
-            VibeQrScanner.checkPendingRelayApproveInDirectMode();
-          }
-          if (typeof VibeRelayAuth !== 'undefined' && typeof VibeRelayAuth.checkPendingQrApprove === 'function') {
-            VibeRelayAuth.checkPendingQrApprove();
-          }
           return;
         }
         if (res.status === 401 || res.status === 403) {
@@ -447,7 +262,10 @@
     }
 
     if (els.btnOfflineRetry) {
-      els.btnOfflineRetry.addEventListener('click', () => checkAuthAndBoot());
+      els.btnOfflineRetry.addEventListener('click', () => {
+        if (window.VibeAccountWorkspace && !window.VibeAccountWorkspace.credential) location.reload();
+        else checkAuthAndBoot();
+      });
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('vibeone:relay_host_online', () => {
@@ -459,8 +277,3 @@
         showOfflineOverlay('', { rejected: true });
       });
     }
-
-    if (els.btnPasskeyLogin) {
-      els.btnPasskeyLogin.addEventListener('click', loginWithPasskey);
-    }
-

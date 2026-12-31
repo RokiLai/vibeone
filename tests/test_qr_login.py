@@ -1,5 +1,6 @@
 """Tests for Direct & Relay cross-mode QR login, session revocation, and scanner JS."""
 
+from functools import partial
 import json
 import os
 import shutil
@@ -13,10 +14,17 @@ from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-master-token")
 
+from fastapi import FastAPI
+
 import server  # noqa: E402
 from vibeone import SessionStore, config  # noqa: E402
-from vibeone.relay_asgi import invoke_asgi_http  # noqa: E402
+from vibeone.relay_asgi import invoke_asgi_http as asgi_request  # noqa: E402
 from vibeone.routes import auth as auth_routes  # noqa: E402
+
+
+# The fixture exercises the old proxy headers and real bearer/cookie checks
+# through the in-memory transport. No public routes are added to server.app.
+invoke_asgi_http = partial(asgi_request, relay_internal=True)
 
 
 class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
@@ -25,6 +33,13 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
         self.test_store = SessionStore(Path(self._tmp.name) / "qr_test.db")
         self._orig_store = server.store
         server.store = self.test_store
+        # Preserve the legacy protocol assertions on an isolated router. The
+        # production application rejects these routes in test_host_access.
+        self.legacy_app = FastAPI()
+        self.legacy_app.include_router(server.build_auth_router(
+            server.require_http_auth, lambda: server.store, legacy_direct_login=True)[0])
+        self.legacy_app.include_router(server.build_relay_router(
+            server.require_http_auth, lambda: server.relay_bridge, legacy_pairing=True)[0])
         auth_routes._DIRECT_QR_STORE.clear()
         server._AUTH_FAILURES.clear()
         server._AUTH_LOCKOUTS.clear()
@@ -40,7 +55,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
     async def test_direct_qr_login_lifecycle_and_replay_protection(self) -> None:
         # 1. Create QR session (unauthenticated)
         st, _, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             "/api/auth/qr/session",
             headers={
@@ -61,7 +76,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
         # 2. Claim while pending with valid secret -> pending, no cookie
         st, hdrs, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             f"/api/auth/qr/session/{tok}/claim",
             headers={"host": "agy.rokilai.online", "content-type": "application/json"},
@@ -73,7 +88,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
         # 3. Claim with wrong poll_secret -> 403
         st, hdrs, _ = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             f"/api/auth/qr/session/{tok}/claim",
             headers={"host": "agy.rokilai.online", "content-type": "application/json"},
@@ -84,13 +99,13 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
         # 4. Unauthenticated inspection/approval -> 401
         st_get_unauth, _, _ = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "GET",
             f"/api/auth/qr/session/{tok}",
             headers={"host": "agy.rokilai.online"},
         )
         st_apr_unauth, _, _ = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             f"/api/auth/qr/session/{tok}/approve",
             headers={"host": "agy.rokilai.online"},
@@ -100,7 +115,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
         # 5. Authenticated inspection must not leak poll_secret
         st, _, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "GET",
             f"/api/auth/qr/session/{tok}",
             headers={"host": "agy.rokilai.online"},
@@ -114,7 +129,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
         # 6. Authenticated approval -> 200; re-approving -> 404
         st, _, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             f"/api/auth/qr/session/{tok}/approve",
             headers={"host": "agy.rokilai.online"},
@@ -124,7 +139,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(body.decode())["status"], "approved")
 
         st_dup, _, _ = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             f"/api/auth/qr/session/{tok}/approve",
             headers={"host": "agy.rokilai.online"},
@@ -134,7 +149,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
         # 7. Claim approved session -> issues HttpOnly Secure cookie once
         st, hdrs, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             f"/api/auth/qr/session/{tok}/claim",
             headers={
@@ -155,7 +170,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
         # 8. Replay claim of consumed session -> expired, no cookie
         st, hdrs, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             f"/api/auth/qr/session/{tok}/claim",
             headers={"host": "agy.rokilai.online", "content-type": "application/json"},
@@ -169,7 +184,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
         sess2 = auth_routes._DIRECT_QR_STORE.create_session(label="Old", client_ip="1.2.3.4")
         sess2.expires_at = time.time() - 5.0
         st, _, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "GET",
             f"/api/auth/qr/session/{sess2.token}",
             headers={"host": "agy.rokilai.online"},
@@ -184,7 +199,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.test_store.count_auth_sessions(), 2)
 
         st, _, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             "/api/auth/sessions/revoke-others",
             headers={
@@ -202,7 +217,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
     async def test_host_relay_qr_proxy_routes(self) -> None:
         # Invalid token & unauthenticated checks
         st_unauth, _, _ = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "GET",
             "/api/relay/qr/session/qr_validtoken123",
             headers={"host": "agy.rokilai.online"},
@@ -210,7 +225,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(st_unauth, 401)
 
         st_bad, _, _ = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "GET",
             "/api/relay/qr/session/invalid_token",
             headers={"host": "agy.rokilai.online"},
@@ -241,7 +256,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
 
             with patch("vibeone.routes.relay._relay_http_json", side_effect=_fake_http):
                 st_get, _, body_get = await invoke_asgi_http(
-                    server.app,
+                    self.legacy_app,
                     "GET",
                     "/api/relay/qr/session/qr_abcdef123456",
                     headers={"host": "agy.rokilai.online"},
@@ -251,7 +266,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(body_get.decode())["client_id"], "cli_ipad")
 
                 st_apr, _, body_apr = await invoke_asgi_http(
-                    server.app,
+                    self.legacy_app,
                     "POST",
                     "/api/relay/qr/session/qr_abcdef123456/approve",
                     headers={"host": "agy.rokilai.online"},
@@ -264,7 +279,7 @@ class QrLoginAndScannerTest(unittest.IsolatedAsyncioTestCase):
                 # Expired session must not approve client
                 mock_bridge.approve_client.reset_mock()
                 st_exp, _, _ = await invoke_asgi_http(
-                    server.app,
+                    self.legacy_app,
                     "POST",
                     "/api/relay/qr/session/qr_expiredtoken999/approve",
                     headers={"host": "agy.rokilai.online"},

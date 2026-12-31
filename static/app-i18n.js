@@ -100,18 +100,27 @@
         [/^后台 (\d+) 运行中$/, (_, n) => `${n} bg running`],
         [/^待确认 (\d+)$/, (_, n) => `${n} pending`],
         [/^后台 (\d+)$/, (_, n) => `BG ${n}`],
+        [/^(\d+) 步协作$/, (_, n) => `${n} collab step(s)`],
+        [/^(\d+) 协作中$/, (_, n) => `${n} collaborating`],
+        [/^(\d+) 待确认$/, (_, n) => `${n} pending`],
+        [/^(\d+) 待验收$/, (_, n) => `${n} to review`],
         [/^(\d+) 步思考$/, (_, n) => `${n} thoughts`],
         [/^(\d+) 次工具$/, (_, n) => `${n} tools`],
+        [/^(\d+) 个任务$/, (_, n) => `${n} task(s)`],
         [/^思考过程 · (\d+) 步$/, (_, n) => `Thinking · ${n} step(s)`],
         [/^工具执行 · (\d+) 次$/, (_, n) => `Tools · ${n} call(s)`],
-        [/^执行过程 · (.+)$/, (_, s) => `Steps · ${s.replace(/(\d+) 步思考/g, '$1 thoughts').replace(/(\d+) 次工具/g, '$1 tools')}`],
-        [/^正在执行 · (.+)$/, (_, s) => `Running · ${s.replace(/(\d+) 步思考/g, '$1 thoughts').replace(/(\d+) 次工具/g, '$1 tools')}`],
+        [/^协作过程 · (.+)$/, (_, s) => `Collaboration · ${s.replace(/(\d+) 步协作/g, '$1 collab').replace(/(\d+) 步思考/g, '$1 thoughts').replace(/(\d+) 次工具/g, '$1 tools')}`],
+        [/^正在协作 · (.+)$/, (_, s) => `Collaborating · ${s.replace(/(\d+) 步协作/g, '$1 collab').replace(/(\d+) 步思考/g, '$1 thoughts').replace(/(\d+) 次工具/g, '$1 tools')}`],
+        [/^执行过程 · (.+)$/, (_, s) => `Steps · ${s.replace(/(\d+) 步协作/g, '$1 collab').replace(/(\d+) 步思考/g, '$1 thoughts').replace(/(\d+) 次工具/g, '$1 tools')}`],
+        [/^正在执行 · (.+)$/, (_, s) => `Running · ${s.replace(/(\d+) 步协作/g, '$1 collab').replace(/(\d+) 步思考/g, '$1 thoughts').replace(/(\d+) 次工具/g, '$1 tools')}`],
         [/^待发送队列 \((\d+)\) · 已暂停$/, (_, n) => `Queue (${n}) · Paused`],
         [/^待发送队列 \((\d+)\) · 当前回合结束后自动执行$/, (_, n) => `Queue (${n}) · Runs after current turn`],
         [/^Passkey 已绑定 \((\d+)\) · 新增$/, (_, n) => `Passkeys (${n}) · Add`],
         [/^加载更早记录（还有 (\d+) 条）$/, (_, n) => `Load older (${n} more)`],
         [/^已同步 (\d+) 条最新终端记录$/, (_, n) => `Synced ${n} new CLI item(s)`],
         [/^已切换执行模式:\s*(.+)$/, (_, m) => `Switched mode to: ${m}`],
+        [/^切换模型：(.+)$/, (_, m) => `Switch model: ${m}`],
+        [/^执行模式：(.+)$/, (_, m) => `Mode: ${m}`],
         [/^\/help · (.+) 可用指令$/, (_, e) => `/help · ${e} Commands`],
         [/^预览文件:\s*(.+)$/, (_, p) => `Preview: ${p}`],
         [/^(\d+) 目录 · (\d+) 文件$/, (_, d, f) => `${d} dirs · ${f} files`],
@@ -282,6 +291,7 @@
         syncLangButtons();
         applyI18nToTree(document.body);
         syncObserverState();
+        try { window.dispatchEvent(new CustomEvent('vibeone:langchange', { detail: { lang: next } })); } catch (_) {}
       }
 
       // Wrap native confirm/prompt dialogs so dynamic prompts are translated too

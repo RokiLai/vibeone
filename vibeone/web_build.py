@@ -17,6 +17,7 @@ VENDOR_MEDIA_TYPES: Dict[str, str] = {
     "katex.min.js": "application/javascript",
     "katex.min.css": "text/css; charset=utf-8",
     "jsQR.min.js": "application/javascript",
+    "mermaid.min.js": "application/javascript",
 }
 
 _INCLUDE_RE = re.compile(r"<!--\s*INCLUDE:([A-Za-z0-9_.-]+\.html)\s*-->")

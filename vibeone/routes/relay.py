@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
+from .device_binding import binding_router
 from .. import config
 from ..qr import render_qr_svg
 
@@ -80,8 +81,10 @@ def _relay_http_json(
 def build_relay_router(
     require_http_auth: Callable[..., Any],
     get_relay_bridge: Callable[[], Any],
+    *, legacy_pairing: bool = False,
 ) -> Tuple[APIRouter, Dict[str, Any]]:
     router = APIRouter()
+    router.include_router(binding_router(require_http_auth, get_relay_bridge))
 
     @router.get("/api/relay/status", dependencies=[Depends(require_http_auth)])
     async def relay_status():
@@ -117,26 +120,13 @@ def build_relay_router(
             raise HTTPException(status_code=404, detail="Relay client not found")
         return {"ok": True, "client_id": client_id}
 
-    @router.post("/api/relay/muse-token", dependencies=[Depends(require_http_auth)])
-    async def relay_muse_token():
-        bridge = get_relay_bridge()
-        if bridge is None or not bridge.connected:
-            return {"ok": False, "enabled": False, "token": ""}
-        base = _resolve_relay_http_base(bridge)
-        if not base:
-            return {"ok": False, "enabled": False, "token": ""}
-        status, data = await asyncio.to_thread(
-            _relay_http_json,
-            "POST",
-            f"{base}/relay/muse/session/from-host",
-            {
-                "device_id": bridge.identity.device_id,
-                "host_secret": bridge.identity.host_secret,
-            },
-        )
-        if status >= 400:
-            return {"ok": False, "enabled": False, "token": ""}
-        return data
+    if not legacy_pairing:
+        return router, {
+            "relay_status": relay_status,
+            "list_relay_clients": list_relay_clients,
+            "purge_revoked_relay_clients": purge_revoked_relay_clients,
+            "revoke_relay_client": revoke_relay_client,
+        }
 
     @router.post("/api/relay/passkey/grant", dependencies=[Depends(require_http_auth)])
     async def grant_relay_passkey(body: Optional[GrantRelayPasskeyRequest] = Body(default=None)):

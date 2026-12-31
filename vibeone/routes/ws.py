@@ -428,6 +428,10 @@ def build_ws_router(
                 except json.JSONDecodeError:
                     continue
 
+                # Reject before a switch can change the active client view.
+                if config.is_muse_profile(msg.get("profile")):
+                    await _send_json({"type": "error", "data": {"code": "profile_unavailable"}})
+                    continue
                 action = msg.get("type")
                 trace_id = sanitize_trace_token(msg.get("trace_id")) or "-"
                 action_started = time.perf_counter()

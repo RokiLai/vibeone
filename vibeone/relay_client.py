@@ -12,7 +12,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 import websockets
 
 from . import config
-from .muse_relay import build_muse_hello_fields, handle_muse_http_request
+from .account_channel import AccountChannel
+from .host_access import muse_disabled_reply
 from .relay_asgi import AsgiWebSocketBridge, invoke_asgi_http
 from .relay_chunks import DEFAULT_CHUNK_BYTES, RpcRequestAssembler, split_rpc_response_frames
 from .relay_crypto import RelayIdentity, decrypt_frame, derive_session_key, encrypt_frame
@@ -71,6 +72,7 @@ class RelayBridgeClient:
         self._client_seq: Dict[str, int] = {}
         self._ws_streams: Dict[Tuple[str, str], AsgiWebSocketBridge] = {}
         self._rpc_assembler = RpcRequestAssembler()
+        self._accounts = AccountChannel(self)
         self._stop_event = asyncio.Event()
         self._runner_task: Optional[asyncio.Task] = None
         self._active_ws: Any = None
@@ -248,7 +250,7 @@ class RelayBridgeClient:
         payload: Dict[str, Any],
     ) -> None:
         key = self._client_keys.get(client_id)
-        if not key:
+        if not key or not self._accounts.allowed(client_id):
             return
         env = encrypt_frame(
             key,
@@ -261,15 +263,16 @@ class RelayBridgeClient:
 
     async def handle_relay_message(self, msg: Dict[str, Any], send_fn: SendRelayFn) -> None:
         mtype = msg.get("type")
+        if mtype == "account_join":
+            return await self._accounts.join(msg, send_fn)
+        if mtype == "collab":
+            await self.app.state.collaboration.remote.transport.receive(msg)
+            return
         if mtype == "host_ready":
             self.connected = True
             self.pair_code = str(msg.get("pair_code") or "")
             self.pair_expires_at = int(msg.get("expires_at") or 0)
-            logger.info(
-                "Relay connected (device_id=%s, pair_code=%s)",
-                self.identity.device_id,
-                self.pair_code,
-            )
+            logger.info("Relay connected (device_id=%s)", self.identity.device_id)
             return
         if mtype == "pair_code":
             self.pair_code = str(msg.get("pair_code") or "")
@@ -280,7 +283,7 @@ class RelayBridgeClient:
             pub_b64 = str(msg.get("public_key_b64") or "").strip()
             paired = bool(msg.get("paired"))
             label = str(msg.get("label") or "").strip()[:80]
-            if cid and pub_b64:
+            if cid and pub_b64 and not cid.startswith("acct_"):
                 if not self.client_store.authorize_or_check(cid, pub_b64, label=label, allow_new=paired):
                     logger.warning("Rejected unauthorized/revoked relay client: %s (paired=%s)", cid, paired)
                     self._client_keys.pop(cid, None)
@@ -299,13 +302,12 @@ class RelayBridgeClient:
         if mtype == "client_left":
             cid = str(msg.get("client_id") or "").strip()
             if cid:
-                self._client_keys.pop(cid, None)
-                self._rpc_assembler.clear_client(cid)
+                self._accounts.forget(cid)
                 await self._close_all_streams(client_id=cid)
             return
-        if mtype == "muse_http_req":
-            asyncio.create_task(handle_muse_http_request(self.app, msg, send_fn))
-            return
+        if mtype == "muse_http_req":  # Local Muse is disabled; answer 410 instead of proxying.
+            reply = muse_disabled_reply(msg)
+            return await send_fn(reply) if reply else None
         if mtype != "frame":
             return
 
@@ -313,7 +315,7 @@ class RelayBridgeClient:
         key = self._client_keys.get(cid)
         if not cid:
             return
-        if not key:
+        if not key or not self._accounts.allowed(cid):
             await send_fn({
                 "type": "client_rejected",
                 "client_id": cid,
@@ -395,6 +397,7 @@ class RelayBridgeClient:
                 headers=headers,
                 body=body,
                 auth_token=self.auth_token,
+                relay_internal=True,
             )
             frames = split_rpc_response_frames(
                 req_id,
@@ -466,8 +469,6 @@ class RelayBridgeClient:
                         "public_key_b64": self.identity.public_key_b64,
                         "host_secret": self.identity.host_secret,
                         "access_key": self.access_key,
-                        "passkeys": self._load_host_passkeys(),
-                        **build_muse_hello_fields(self.app),
                     })
 
                     async for raw in ws:
@@ -485,6 +486,7 @@ class RelayBridgeClient:
                 logger.warning("Relay connection error (%s), retrying in %.1fs", exc, backoff)
             finally:
                 self._active_ws = None
+                self._accounts.clear()
                 self.connected = False
                 await self._close_all_streams()
 

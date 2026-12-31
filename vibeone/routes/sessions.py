@@ -1,10 +1,13 @@
 """Session lifecycle, search, items pagination, mode/model, and workspace HTTP routes."""
 
-from typing import Any, Callable, Dict, Optional, Tuple
+import sqlite3
+from typing import Any, Callable, Dict, Optional, Set, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import config
+from ..collaboration.lifecycle import mark_children
+from ..collaboration.folder import groups as collaboration_groups
 from ..handoff import execute_session_handoff, preview_session_handoff
 from ..schemas import (
     ArchiveSessionsRequest,
@@ -20,6 +23,33 @@ from ..schemas import (
 )
 
 
+def _load_collaboration_child_ids(mgr: Any, manager: Any = None) -> Set[str]:
+    store = getattr(mgr, "store", None) or getattr(manager, "store", None)
+    if store is None:
+        return set()
+    sql = "SELECT child FROM collaboration_tasks WHERE child IS NOT NULL AND child != ''"
+    conn = getattr(store, "_conn", None)
+    if conn is not None:
+        try:
+            rows = conn.execute(sql).fetchall()
+            return {str(r[0]) for r in rows if r and r[0]}
+        except sqlite3.Error:
+            return set()
+    db_path = getattr(store, "db_path", None)
+    if not db_path:
+        return set()
+    tmp_conn = None
+    try:
+        tmp_conn = sqlite3.connect(str(db_path), timeout=0.5)
+        rows = tmp_conn.execute(sql).fetchall()
+        return {str(r[0]) for r in rows if r and r[0]}
+    except sqlite3.Error:
+        return set()
+    finally:
+        if tmp_conn is not None:
+            tmp_conn.close()
+
+
 def build_sessions_router(
     require_http_auth: Callable[..., Any],
     get_manager: Callable[[], Any],
@@ -31,6 +61,7 @@ def build_sessions_router(
         profile: Optional[str] = None,
         session_id: Optional[str] = None,
         refresh: int = 0,
+        include_children: bool = False,
         _token: str = Depends(require_http_auth),
     ):
         manager = get_manager()
@@ -44,8 +75,28 @@ def build_sessions_router(
             include_archived=True,
             force_refresh=bool(refresh),
         )
-        sessions = [s for s in all_sessions if not s.get("is_archived")]
-        archived_sessions = [s for s in all_sessions if s.get("is_archived")]
+        child_ids = _load_collaboration_child_ids(mgr, manager)
+        visible_sessions = []
+        active_child_count = 0
+        archived_child_count = 0
+        for s in all_sessions:
+            sid = str(s.get("session_id") or "")
+            is_child = bool(sid and sid in child_ids)
+            if is_child:
+                if s.get("is_archived"):
+                    archived_child_count += 1
+                else:
+                    active_child_count += 1
+                if not include_children:
+                    continue
+                item = dict(s)
+                item["is_collaboration_child"] = True
+                visible_sessions.append(item)
+            else:
+                visible_sessions.append(s)
+
+        sessions = [s for s in visible_sessions if not s.get("is_archived")]
+        archived_sessions = [s for s in visible_sessions if s.get("is_archived")]
         archived_sessions.sort(
             key=lambda x: (-(float(x.get("archived_at") or 0.0)), -(float(x.get("updated_at") or 0.0)))
         )
@@ -58,6 +109,10 @@ def build_sessions_router(
             "general_workdir": config.VIBEONE_GENERAL_WORKDIR,
             "sessions": sessions,
             "archived_sessions": archived_sessions,
+            "collaboration_groups": collaboration_groups(getattr(mgr, "store", None)),
+            "collaboration_child_count": active_child_count,
+            "archived_collaboration_child_count": archived_child_count,
+            "include_children": bool(include_children),
             "shortcuts": mgr.get_shortcut_dirs(),
         }
 
@@ -68,6 +123,7 @@ def build_sessions_router(
         session_id: Optional[str] = None,
         scope: str = Query(default="active"),
         limit: int = Query(default=50, ge=1, le=200),
+        include_children: bool = False,
         _token: str = Depends(require_http_auth),
     ):
         manager = get_manager()
@@ -88,19 +144,41 @@ def build_sessions_router(
                 "query": "",
                 "scope": scope,
                 "results": [],
+                "hidden_collaboration_children": 0,
+                "include_children": bool(include_children),
             }
 
-        results = await mgr.search_sessions(
+        child_ids = _load_collaboration_child_ids(mgr, manager)
+        eff_limit = limit if isinstance(limit, int) else 50
+        fetch_limit = min(200, eff_limit + len(child_ids)) if (not include_children and child_ids) else eff_limit
+        raw_results = await mgr.search_sessions(
             query_str,
             scope=scope,
             active_session_id=cur_sid,
-            limit=limit,
+            limit=fetch_limit,
         )
+        results = []
+        hidden_children = 0
+        for row in raw_results:
+            sid = str(row.get("session_id") or "")
+            is_child = bool(sid and sid in child_ids)
+            if is_child and not include_children:
+                hidden_children += 1
+                continue
+            if len(results) < eff_limit:
+                if is_child:
+                    item = dict(row)
+                    item["is_collaboration_child"] = True
+                    results.append(item)
+                else:
+                    results.append(row)
         return {
             "current_profile": mgr.current_profile,
             "query": query_str,
             "scope": scope,
             "results": results,
+            "hidden_collaboration_children": hidden_children,
+            "include_children": bool(include_children),
         }
 
     @router.get("/api/sessions/{session_id}/items")
@@ -211,7 +289,9 @@ def build_sessions_router(
     ):
         try:
             mgr = get_manager().get_manager(body.profile)
-            return await mgr.archive_sessions(body.session_ids)
+            result = await mgr.archive_sessions(body.session_ids)
+            mark_children(mgr.store, body.session_ids, True)
+            return result
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -222,7 +302,9 @@ def build_sessions_router(
     ):
         try:
             mgr = get_manager().get_manager(body.profile)
-            return await mgr.unarchive_sessions(body.session_ids)
+            result = await mgr.unarchive_sessions(body.session_ids)
+            mark_children(mgr.store, body.session_ids, False)
+            return result
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 

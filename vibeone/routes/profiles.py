@@ -201,16 +201,6 @@ def build_profiles_router(
         ):
             return {**cached, "cached": True}
 
-        if config.is_muse_profile(target_profile):
-            return {
-                "profile": target_profile,
-                "endpoint": "muse-v1",
-                "summary": [],
-                "groups": [],
-                "accounts": [],
-                "fetched_at": now,
-                "cached": False,
-            }
         if config.is_codex_profile(target_profile):
             codex_mgr = target_mgr
             try:

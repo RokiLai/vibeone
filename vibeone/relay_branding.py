@@ -35,6 +35,7 @@ def apply_relay_branding(dist: Path) -> None:
         if html.count(tag) != 1:
             raise ValueError(f"Expected one PWA title tag matching {tag}")
         html = html.replace(tag, tag.replace("VibeOne", NAME))
+    html = html.replace("<body>", '<body data-vibeone-relay="1">', 1)
     index.write_text(_version(html), encoding="utf-8")
 
     worker = dist / "sw.js"

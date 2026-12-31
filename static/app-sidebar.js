@@ -87,7 +87,7 @@
           e.stopPropagation();
           const meta = _sidebarSessionMeta.get(btn.getAttribute('data-sid') || '');
           if (meta) removeSidebarSession(meta.session.session_id, meta.session.title || '新会话');
-        }
+        } else if (typeof handleSidebarCollabClick === 'function') handleSidebarCollabClick(action, btn, e);
       });
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -109,16 +109,14 @@
       const rawQ = (els.sidebarSearch.value || '').trim();
       const q = rawQ.toLowerCase();
       const rawList = state.sessionsCache || [];
+      if (typeof syncSidebarCollabToggle === 'function') syncSidebarCollabToggle();
       if (!q && !rawList.length && state.sessionsLoaded === false) {
         els.sidebarSessions.innerHTML = '<div class="text-slate-500 text-xs text-center py-8">正在加载工作区与会话...</div>';
         return;
       }
-      const activeHits =
-        rawQ &&
-        state.sidebarSearchQuery === rawQ &&
-        (!state.currentProfile || !state.sidebarSearchProfile || state.sidebarSearchProfile === state.currentProfile)
-          ? state.sidebarSearchHits
-          : new Map();
+      const collabFolderMode = typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode();
+      const showCollabChildren = !collabFolderMode && (typeof isShowCollabChildrenEnabled === 'function' ? isShowCollabChildrenEnabled() : Boolean(state.showCollaborationChildren));
+      const activeHits = rawQ && state.sidebarSearchQuery === rawQ && (!state.currentProfile || !state.sidebarSearchProfile || state.sidebarSearchProfile === state.currentProfile) ? state.sidebarSearchHits : new Map();
 
       // Group sessions by normalized project directory (cwd)
       const currentWorkdirKey = normalizeDirKey(state.currentWorkdir);
@@ -151,55 +149,52 @@
       };
 
       const addSessionToGroup = (s) => {
-        if (!s || !s.session_id || seenSessionIds.has(s.session_id)) return;
+        const isCollabChild = Boolean(s && (s.is_collaboration_child || (collabFolderMode && typeof isSidebarCollabChildSession === 'function' && isSidebarCollabChildSession(s.session_id, s.profile || state.currentProfile))));
+        if (!s || !s.session_id || seenSessionIds.has(s.session_id) || (isCollabChild && !showCollabChildren)) return;
         seenSessionIds.add(s.session_id);
         const grp = ensureGroup(s.cwd);
         const isCurrent = isSessionCurrent(s);
         if (isCurrent) grp.hasCurrent = true;
-        const tsVal = Number(s.updated_at || 0);
-        grp.latestTs = Math.max(grp.latestTs, tsVal);
+        grp.latestTs = Math.max(grp.latestTs, Number(s.updated_at || 0));
         grp.sessions.push({ ...s, isCurrent });
       };
 
       rawList.forEach(addSessionToGroup);
-      if (q && activeHits.size > 0) {
-        activeHits.forEach((hit) => addSessionToGroup(hit));
-      }
+      if (q && activeHits.size > 0) activeHits.forEach((hit) => addSessionToGroup(hit));
 
       let groups = Array.from(groupMap.values());
       if (q) {
         groups = groups
           .map((g) => {
-            const dirMatches =
-              g.dirName.toLowerCase().includes(q) || g.cwd.toLowerCase().includes(q);
+            const dirMatches = g.dirName.toLowerCase().includes(q) || g.cwd.toLowerCase().includes(q);
             const matchingSessions = dirMatches
               ? g.sessions
-              : g.sessions.filter(
-                  (s) =>
-                    String(s.title || '').toLowerCase().includes(q) ||
-                    activeHits.has(s.session_id)
-                );
-            if (!dirMatches && !matchingSessions.length) return null;
-            return { ...g, sessions: matchingSessions };
+              : g.sessions.filter((s) => String(s.title || '').toLowerCase().includes(q) || activeHits.has(s.session_id));
+            return !dirMatches && !matchingSessions.length ? null : { ...g, sessions: matchingSessions };
           })
           .filter(Boolean);
       }
 
       groups.sort((a, b) => {
         if (Boolean(a.isGeneral) !== Boolean(b.isGeneral)) return a.isGeneral ? -1 : 1;
-        const diff = (b.latestTs || 0) - (a.latestTs || 0);
-        if (diff !== 0) return diff;
-        return a.dirName.localeCompare(b.dirName);
+        return (b.latestTs || 0) - (a.latestTs || 0) || a.dirName.localeCompare(b.dirName);
       });
 
       if (state.batchArchiveDir && !groups.some((g) => g.cwd === state.batchArchiveDir && g.sessions.length > 0)) {
         exitBatchArchiveMode();
       }
 
-      if (!groups.length) {
+      const collabFolderView = collabFolderMode && typeof getSidebarCollabFolderView === 'function' ? getSidebarCollabFolderView(rawQ, activeHits) : null;
+      const hasCollabFolder = Boolean(collabFolderView && collabFolderView.totalUniqueChildren > 0);
+      if (!groups.length && !hasCollabFolder) {
+        const hiddenHint = q && !state.sidebarSearchLoading && !showCollabChildren && typeof getSidebarHiddenChildHint === 'function'
+          ? getSidebarHiddenChildHint(rawQ) : 0;
+        const isEn = typeof _isEnUiLang === 'function' && _isEnUiLang();
         const emptyText =
           q && state.sidebarSearchLoading
             ? '正在当前账号中全文搜索...'
+            : hiddenHint > 0
+            ? (isEn ? `No matching sessions (${hiddenHint} collab sub-session(s) hidden)` : `未找到匹配的会话（已隐藏 ${hiddenHint} 个协作子会话）`)
             : rawList.length || q
             ? '未找到匹配的项目、会话或消息'
             : '暂无历史会话';
@@ -285,6 +280,7 @@
         typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : null;
       const mountTarget = listFrag || els.sidebarSessions;
 
+      if (hasCollabFolder && typeof renderSidebarCollabFolder === 'function') renderSidebarCollabFolder(collabFolderView, mountTarget);
       groups.forEach((grp) => {
         const isBatchDir = state.batchArchiveDir === grp.cwd;
         const isCollapsed =
@@ -413,6 +409,7 @@
             const isSelected = isBatchDir && state.batchSelectedIds.has(s.session_id);
             _sidebarSessionMeta.set(s.session_id, { session: s, isCurrent, isBatchDir });
             const rowWrap = document.createElement('div');
+            if (s.is_collaboration_child && rowWrap.setAttribute) rowWrap.setAttribute('data-collab-child', '1');
             rowWrap.className = `group/sess rounded-xl transition flex items-center gap-1 pr-1 ${
               isSelected
                 ? 'bg-amber-500/15 border border-amber-500/45 text-white'
@@ -452,10 +449,14 @@
                     hit.match_count > 1 ? `<span class="ml-1 text-[10px] text-slate-500">(${hit.match_count}处)</span>` : ''
                   }</div>`
                 : '';
+            const childPill = s.is_collaboration_child
+              ? `<span class="text-[9px] px-1 py-[0.5px] rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/35 shrink-0" data-i18n-skip="1">${typeof _isEnUiLang === 'function' && _isEnUiLang() ? 'Sub' : '子会话'}</span>`
+              : '';
             itemBtn.innerHTML = `
               <div class="flex items-center justify-between gap-2 min-w-0">
-                <div class="flex items-center gap-2 min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 min-w-0 flex-1">
                   ${leftIndicator}
+                  ${childPill}
                   <span class="text-xs ${isCurrent || isSelected || sessUnread > 0 ? 'font-medium text-white' : 'text-slate-300'} truncate">${escapeHtml(s.title || '新会话')}</span>
                 </div>
                 ${rightBadge}

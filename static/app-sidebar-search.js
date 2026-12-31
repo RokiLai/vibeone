@@ -1,10 +1,112 @@
     // =========================================================================
     // Sidebar Project-Grouped Sessions Tree (Remote Control Style)
     // =========================================================================
-    let _sidebarSearchTimer = null;
-    let _sidebarSearchAbort = null;
-    let _archivedSearchTimer = null;
-    let _archivedSearchAbort = null;
+    const _searchCtrl = {
+      sidebar: { timer: null, abort: null, scope: 'active', inputKey: 'sidebarSearch', prefix: 'sidebarSearch' },
+      archived: { timer: null, abort: null, scope: 'archived', inputKey: 'archivedSearch', prefix: 'archivedSearch' },
+    };
+    const _collabChildMetaByProfile = new Map();
+
+    function _isEnUiLang() {
+      return typeof window !== 'undefined' && typeof window.getVibeOneLang === 'function' && window.getVibeOneLang() === 'en';
+    }
+
+    function isShowCollabChildrenEnabled() {
+      return Boolean(state.showCollaborationChildren);
+    }
+
+    function _recordCollabChildMeta(data) {
+      if (!data || typeof data !== 'object') return;
+      const prof = String(data.current_profile || state.currentProfile || '');
+      if (data.collaboration_child_count !== undefined || data.archived_collaboration_child_count !== undefined) {
+        _collabChildMetaByProfile.set(prof, {
+          active: Number(data.collaboration_child_count || 0),
+          archived: Number(data.archived_collaboration_child_count || 0),
+        });
+      }
+    }
+
+    function getSidebarCollabChildCount() {
+      const prof = String(state.currentProfile || '');
+      const meta = _collabChildMetaByProfile.get(prof);
+      const cachedCount = (state.sessionsCache || []).filter((s) => s && s.is_collaboration_child).length;
+      const rawQ = (els.sidebarSearch?.value || '').trim();
+      const searchHidden = rawQ && state.sidebarSearchQuery === rawQ ? Number(state.sidebarSearchHiddenChildren || 0) : 0;
+      return Math.max(meta ? Number(meta.active || 0) : 0, cachedCount, searchHidden);
+    }
+
+    function getSidebarHiddenChildHint(rawQ) {
+      if (isShowCollabChildrenEnabled() || (typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode())) return 0;
+      const q = String(rawQ || '').trim();
+      if (!q || state.sidebarSearchQuery !== q) return 0;
+      return Number(state.sidebarSearchHiddenChildren || 0);
+    }
+
+    function syncSidebarCollabToggle() {
+      const searchEl = els.sidebarSearch;
+      const parent = searchEl && searchEl.parentElement;
+      if (!parent || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+      let btn = typeof document.getElementById === 'function' ? document.getElementById('btn-sidebar-collab-children') : null;
+      if (typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode()) {
+        if (btn) {
+          btn.className = 'hidden';
+          btn.setAttribute('aria-pressed', 'false');
+        }
+        return;
+      }
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = 'btn-sidebar-collab-children';
+        btn.type = 'button';
+        btn.setAttribute('data-sb-action', 'toggle-collab-children');
+        btn.setAttribute('data-i18n-skip', '1');
+        btn.addEventListener('click', () => setShowCollabChildren(!isShowCollabChildrenEnabled()));
+        if (typeof searchEl.insertAdjacentElement === 'function') searchEl.insertAdjacentElement('afterend', btn);
+        else parent.appendChild(btn);
+      }
+      const showing = isShowCollabChildrenEnabled();
+      const count = getSidebarCollabChildCount();
+      if (!showing && count <= 0) {
+        btn.className = 'hidden';
+        btn.setAttribute('aria-pressed', 'false');
+        return;
+      }
+      const en = _isEnUiLang();
+      const countSuffix = count > 0 ? ` (${count})` : '';
+      const label = en ? `Collab sub-sessions${countSuffix}` : `协作子会话${countSuffix}`;
+      const actionText = showing ? (en ? 'Hide' : '隐藏') : (en ? 'Show' : '显示');
+      btn.setAttribute('aria-pressed', showing ? 'true' : 'false');
+      btn.title = showing
+        ? (en ? 'Hide collaboration child sessions from sidebar and search' : '从侧边栏与搜索中隐藏协作子会话')
+        : (en ? 'Show collaboration child sessions in sidebar and search' : '在侧边栏与搜索中显示协作子会话');
+      btn.className = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-[11px] transition active:scale-[0.99] ${
+        showing ? 'border-blue-500/45 bg-blue-600/15 hover:bg-blue-600/20 text-blue-200' : 'border-border/70 bg-bg/70 hover:bg-card text-slate-400 hover:text-slate-200'
+      }`;
+      btn.innerHTML = `<span class="flex items-center gap-1.5 min-w-0"><span class="w-1.5 h-1.5 rounded-full shrink-0 ${showing ? 'bg-blue-400' : 'bg-slate-500'}"></span><span class="truncate">${escapeHtml(label)}</span></span><span class="px-1.5 py-0.5 rounded-md text-[10px] shrink-0 ${showing ? 'bg-blue-500/25 text-blue-100' : 'bg-card text-slate-300 border border-border/60'}">${actionText}</span>`;
+    }
+
+    function setShowCollabChildren(show) {
+      state.showCollaborationChildren = Boolean(show);
+      syncSidebarCollabToggle();
+      if (typeof renderSidebarSessions === 'function') renderSidebarSessions({ force: true });
+      if (typeof loadSidebarSessions === 'function') loadSidebarSessions(true);
+      if ((els.sidebarSearch?.value || '').trim()) scheduleSidebarSearch();
+      if ((els.archivedSearch?.value || '').trim()) scheduleArchivedSearch();
+      else if (els.settingsModal && !els.settingsModal.classList.contains('hidden') && state.settingsView === 'archived') {
+        renderArchivedSessionsList();
+      }
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('[data-lang-choice]')) {
+          setTimeout(() => {
+            syncSidebarCollabToggle();
+            if (typeof renderSidebarSessions === 'function' && state.sessionsLoaded) renderSidebarSessions({ force: true });
+          }, 0);
+        }
+      });
+    }
 
     function formatMatchTypeLabel(matchType) {
       const map = { user: '我', assistant: 'AI', tool: '工具', thought: '思考', error: '提示' };
@@ -42,146 +144,91 @@
       return out;
     }
 
+    function _clearSearchKind(kind) {
+      const cfg = _searchCtrl[kind];
+      clearTimeout(cfg.timer);
+      cfg.timer = null;
+      if (cfg.abort) {
+        try { cfg.abort.abort(); } catch (_) {}
+        cfg.abort = null;
+      }
+      state[`${cfg.prefix}Query`] = '';
+      state[`${cfg.prefix}Profile`] = '';
+      state[`${cfg.prefix}Loading`] = false;
+      state[`${cfg.prefix}Hits`] = new Map();
+      state[`${cfg.prefix}HiddenChildren`] = 0;
+    }
+
     function resetFullTextSearchState({ retrigger = false } = {}) {
-      clearTimeout(_sidebarSearchTimer);
-      _sidebarSearchTimer = null;
-      if (_sidebarSearchAbort) {
-        try { _sidebarSearchAbort.abort(); } catch (_) {}
-        _sidebarSearchAbort = null;
-      }
-      state.sidebarSearchQuery = '';
-      state.sidebarSearchProfile = '';
-      state.sidebarSearchLoading = false;
-      state.sidebarSearchHits = new Map();
-
-      clearTimeout(_archivedSearchTimer);
-      _archivedSearchTimer = null;
-      if (_archivedSearchAbort) {
-        try { _archivedSearchAbort.abort(); } catch (_) {}
-        _archivedSearchAbort = null;
-      }
-      state.archivedSearchQuery = '';
-      state.archivedSearchProfile = '';
-      state.archivedSearchLoading = false;
-      state.archivedSearchHits = new Map();
-
+      _clearSearchKind('sidebar');
+      _clearSearchKind('archived');
       if (retrigger) {
         if ((els.sidebarSearch?.value || '').trim()) scheduleSidebarSearch();
         if ((els.archivedSearch?.value || '').trim()) scheduleArchivedSearch();
       }
     }
 
-    function scheduleSidebarSearch() {
-      const rawQ = (els.sidebarSearch?.value || '').trim();
-      clearTimeout(_sidebarSearchTimer);
-      _sidebarSearchTimer = null;
-      if (_sidebarSearchAbort) {
-        try { _sidebarSearchAbort.abort(); } catch (_) {}
-        _sidebarSearchAbort = null;
+    function _scheduleScopedSearch(kind, renderFn) {
+      const cfg = _searchCtrl[kind];
+      const rawQ = (els[cfg.inputKey]?.value || '').trim();
+      clearTimeout(cfg.timer);
+      cfg.timer = null;
+      if (cfg.abort) {
+        try { cfg.abort.abort(); } catch (_) {}
+        cfg.abort = null;
       }
       if (!rawQ) {
-        state.sidebarSearchQuery = '';
-        state.sidebarSearchProfile = '';
-        state.sidebarSearchLoading = false;
-        state.sidebarSearchHits = new Map();
-        renderSidebarSessions();
+        _clearSearchKind(kind);
+        renderFn();
         return;
       }
       const reqProfile = state.currentProfile || '';
-      state.sidebarSearchLoading = true;
-      renderSidebarSessions();
-      _sidebarSearchTimer = setTimeout(async () => {
-        _sidebarSearchTimer = null;
+      state[`${cfg.prefix}Loading`] = true;
+      renderFn();
+      cfg.timer = setTimeout(async () => {
+        cfg.timer = null;
         const ctrl = new AbortController();
-        _sidebarSearchAbort = ctrl;
+        cfg.abort = ctrl;
         try {
-          const qs = new URLSearchParams({ q: rawQ, scope: 'active', limit: '50' });
+          const qs = new URLSearchParams({ q: rawQ, scope: cfg.scope, limit: '50' });
           if (reqProfile) qs.set('profile', reqProfile);
-          if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
+          if (kind === 'sidebar' && state.currentSessionId) qs.set('session_id', state.currentSessionId);
+          const folderMode = typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode();
+          if (isShowCollabChildrenEnabled() && (kind !== 'sidebar' || !folderMode)) qs.set('include_children', '1');
           const res = await apiFetch(`/api/sessions/search?${qs.toString()}`, {
             credentials: 'same-origin',
             signal: ctrl.signal,
           });
           if (!res.ok) return;
           const data = await res.json();
-          if (ctrl.signal.aborted) return;
-          if ((els.sidebarSearch?.value || '').trim() !== rawQ) return;
-          if (state.currentProfile && data.current_profile && data.current_profile !== state.currentProfile) {
-            return;
-          }
+          if (ctrl.signal.aborted || (els[cfg.inputKey]?.value || '').trim() !== rawQ) return;
+          if (state.currentProfile && data.current_profile && data.current_profile !== state.currentProfile) return;
           const hitsMap = new Map();
           (data.results || []).forEach((r) => {
             if (r && r.session_id) hitsMap.set(r.session_id, r);
           });
-          state.sidebarSearchQuery = rawQ;
-          state.sidebarSearchProfile = data.current_profile || reqProfile;
-          state.sidebarSearchHits = hitsMap;
+          state[`${cfg.prefix}Query`] = rawQ;
+          state[`${cfg.prefix}Profile`] = data.current_profile || reqProfile;
+          state[`${cfg.prefix}Hits`] = hitsMap;
+          state[`${cfg.prefix}HiddenChildren`] = Number(data.hidden_collaboration_children || 0);
         } catch (err) {
           if (err && err.name === 'AbortError') return;
         } finally {
-          if (_sidebarSearchAbort === ctrl) {
-            _sidebarSearchAbort = null;
-            state.sidebarSearchLoading = false;
-            renderSidebarSessions();
+          if (cfg.abort === ctrl) {
+            cfg.abort = null;
+            state[`${cfg.prefix}Loading`] = false;
+            renderFn();
           }
         }
       }, 200);
     }
 
+    function scheduleSidebarSearch() {
+      _scheduleScopedSearch('sidebar', renderSidebarSessions);
+    }
+
     function scheduleArchivedSearch() {
-      const rawQ = (els.archivedSearch?.value || '').trim();
-      clearTimeout(_archivedSearchTimer);
-      _archivedSearchTimer = null;
-      if (_archivedSearchAbort) {
-        try { _archivedSearchAbort.abort(); } catch (_) {}
-        _archivedSearchAbort = null;
-      }
-      if (!rawQ) {
-        state.archivedSearchQuery = '';
-        state.archivedSearchProfile = '';
-        state.archivedSearchLoading = false;
-        state.archivedSearchHits = new Map();
-        renderArchivedSessionsList();
-        return;
-      }
-      const reqProfile = state.currentProfile || '';
-      state.archivedSearchLoading = true;
-      renderArchivedSessionsList();
-      _archivedSearchTimer = setTimeout(async () => {
-        _archivedSearchTimer = null;
-        const ctrl = new AbortController();
-        _archivedSearchAbort = ctrl;
-        try {
-          const qs = new URLSearchParams({ q: rawQ, scope: 'archived', limit: '50' });
-          if (reqProfile) qs.set('profile', reqProfile);
-          const res = await apiFetch(`/api/sessions/search?${qs.toString()}`, {
-            credentials: 'same-origin',
-            signal: ctrl.signal,
-          });
-          if (!res.ok) return;
-          const data = await res.json();
-          if (ctrl.signal.aborted) return;
-          if ((els.archivedSearch?.value || '').trim() !== rawQ) return;
-          if (state.currentProfile && data.current_profile && data.current_profile !== state.currentProfile) {
-            return;
-          }
-          const hitsMap = new Map();
-          (data.results || []).forEach((r) => {
-            if (r && r.session_id) hitsMap.set(r.session_id, r);
-          });
-          state.archivedSearchQuery = rawQ;
-          state.archivedSearchProfile = data.current_profile || reqProfile;
-          state.archivedSearchHits = hitsMap;
-        } catch (err) {
-          if (err && err.name === 'AbortError') return;
-        } finally {
-          if (_archivedSearchAbort === ctrl) {
-            _archivedSearchAbort = null;
-            state.archivedSearchLoading = false;
-            renderArchivedSessionsList();
-          }
-        }
-      }, 200);
+      _scheduleScopedSearch('archived', renderArchivedSessionsList);
     }
 
     function exitBatchArchiveMode() {
@@ -190,7 +237,10 @@
     }
 
     function updateArchivedBadge() {
-      const archivedCount = (state.archivedSessionsCache || []).length;
+      const showChildren = isShowCollabChildrenEnabled();
+      const archivedCount = (state.archivedSessionsCache || []).filter(
+        (s) => s && (showChildren || !s.is_collaboration_child)
+      ).length;
       if (els.settingsArchivedCount) {
         els.settingsArchivedCount.textContent = String(archivedCount);
         els.settingsArchivedCount.className = archivedCount > 0
@@ -202,6 +252,7 @@
     function renderArchivedSessionsList() {
       updateArchivedBadge();
       if (!els.settingsArchivedList) return;
+      const showChildren = isShowCollabChildrenEnabled();
       const rawList = state.archivedSessionsCache || [];
       const rawQ = (els.archivedSearch?.value || '').trim();
       const q = rawQ.toLowerCase();
@@ -215,7 +266,7 @@
       const groupMap = new Map();
       const seenIds = new Set();
       const addArchived = (s) => {
-        if (!s || !s.session_id || seenIds.has(s.session_id)) return;
+        if (!s || !s.session_id || seenIds.has(s.session_id) || (s.is_collaboration_child && !showChildren)) return;
         seenIds.add(s.session_id);
         const norm = normalizeDirKey(s.cwd) || '/';
         let grp = groupMap.get(norm);
@@ -254,6 +305,28 @@
         return a.dirName.localeCompare(b.dirName);
       });
 
+      const archivedMeta = _collabChildMetaByProfile.get(String(state.currentProfile || ''));
+      const archivedChildCount = Math.max(
+        archivedMeta ? Number(archivedMeta.archived || 0) : 0,
+        (state.archivedSessionsCache || []).filter((s) => s && s.is_collaboration_child).length,
+        rawQ && state.archivedSearchQuery === rawQ ? Number(state.archivedSearchHiddenChildren || 0) : 0
+      );
+      const appendArchivedCollabToggle = () => {
+        if (!showChildren && archivedChildCount <= 0) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('data-sb-action', 'toggle-collab-children');
+        btn.setAttribute('data-i18n-skip', '1');
+        btn.setAttribute('aria-pressed', showChildren ? 'true' : 'false');
+        const en = _isEnUiLang();
+        btn.className = 'w-full px-2.5 py-1.5 rounded-xl border border-border/70 bg-bg/70 hover:bg-card text-[11px] text-slate-300 flex items-center justify-between gap-2 transition';
+        btn.textContent = showChildren
+          ? (en ? `Hide archived collab sub-sessions (${archivedChildCount})` : `隐藏已归档协作子会话 (${archivedChildCount})`)
+          : (en ? `Show archived collab sub-sessions (${archivedChildCount})` : `显示已归档协作子会话 (${archivedChildCount})`);
+        btn.addEventListener('click', () => setShowCollabChildren(!showChildren));
+        els.settingsArchivedList.appendChild(btn);
+      };
+
       if (!groups.length) {
         const emptyText =
           q && state.archivedSearchLoading
@@ -262,6 +335,7 @@
             ? '未找到匹配的已归档会话'
             : '暂无已归档会话';
         els.settingsArchivedList.innerHTML = `<div class="text-slate-500 text-xs text-center py-8">${emptyText}</div>`;
+        appendArchivedCollabToggle();
         return;
       }
 
@@ -370,47 +444,31 @@
         section.appendChild(listWrap);
         els.settingsArchivedList.appendChild(section);
       });
+      appendArchivedCollabToggle();
     }
 
     // Mobile sidebar search keyboard ergonomics: collapse non-essential chrome
     // while typing so the session list gets maximum height, and dismiss keyboard on scroll.
     if (els.sidebarSearch && els.sidebar) {
-      els.sidebarSearch.addEventListener('focus', () => {
-        els.sidebar.classList.add('sidebar-search-focused');
-      });
-      els.sidebarSearch.addEventListener('blur', () => {
-        els.sidebar.classList.remove('sidebar-search-focused');
-      });
-      els.sidebarSearch.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.isComposing) {
-          els.sidebarSearch.blur();
-        }
-      });
+      els.sidebarSearch.addEventListener('focus', () => els.sidebar.classList.add('sidebar-search-focused'));
+      els.sidebarSearch.addEventListener('blur', () => els.sidebar.classList.remove('sidebar-search-focused'));
+      els.sidebarSearch.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) els.sidebarSearch.blur(); });
     }
 
     if (els.sidebarSessions && els.sidebarSearch) {
       let _searchScrollTouchY = null;
+      const _clearSearchTouch = () => { _searchScrollTouchY = null; };
       els.sidebarSessions.addEventListener('touchstart', (e) => {
-        if (document.activeElement === els.sidebarSearch && e.touches.length === 1) {
-          _searchScrollTouchY = e.touches[0].clientY;
-        } else {
-          _searchScrollTouchY = null;
-        }
+        _searchScrollTouchY = document.activeElement === els.sidebarSearch && e.touches.length === 1 ? e.touches[0].clientY : null;
       }, { passive: true });
       els.sidebarSessions.addEventListener('touchmove', (e) => {
         if (_searchScrollTouchY === null || e.touches.length !== 1) return;
         if (Math.abs(e.touches[0].clientY - _searchScrollTouchY) > 8) {
           _searchScrollTouchY = null;
-          if (document.activeElement === els.sidebarSearch) {
-            els.sidebarSearch.blur();
-          }
+          if (document.activeElement === els.sidebarSearch) els.sidebarSearch.blur();
         }
       }, { passive: true });
-      els.sidebarSessions.addEventListener('touchend', () => {
-        _searchScrollTouchY = null;
-      }, { passive: true });
-      els.sidebarSessions.addEventListener('touchcancel', () => {
-        _searchScrollTouchY = null;
-      }, { passive: true });
+      els.sidebarSessions.addEventListener('touchend', _clearSearchTouch, { passive: true });
+      els.sidebarSessions.addEventListener('touchcancel', _clearSearchTouch, { passive: true });
     }
 

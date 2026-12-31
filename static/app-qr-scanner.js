@@ -128,29 +128,57 @@
         }
       }
 
+      let bindingScan = null;
+      function scanBinding(onCode, t) {
+        const modal = byId('qr-scanner-modal');
+        if (bindingScan || !modal) return;
+        const wrapper = document.createElement('dialog');
+        const title = modal.querySelector('.font-semibold');
+        const hint = title?.nextElementSibling;
+        wrapper.style.cssText = 'background:transparent;padding:0;border:none';
+        const marker = document.createComment('scanner');
+        modal.before(marker);
+        wrapper.append(modal);
+        document.body.append(wrapper);
+        bindingScan = {onCode, t, wrapper, marker, title, hint, oldTitle:title?.textContent, oldHint:hint?.textContent};
+        if (title) title.textContent = t('扫码绑定电脑');
+        if (hint) hint.textContent = t('请扫描电脑设置中的工作设备绑定二维码');
+        wrapper.addEventListener('cancel', e => { e.preventDefault(); closeScanner(); });
+        wrapper.showModal();
+        openScanner();
+      }
+
       function closeScanner() {
         stopCamera();
         const modal = byId('qr-scanner-modal');
         if (modal) modal.classList.add('hidden');
+        if (bindingScan) {
+          const {wrapper, marker, title, hint, oldTitle, oldHint} = bindingScan;
+          bindingScan = null;
+          if (title) title.textContent = oldTitle;
+          if (hint) hint.textContent = oldHint;
+          marker.replaceWith(modal);
+          wrapper.close();
+          wrapper.remove();
+        }
       }
 
       async function handleScannedText(rawText, fromLiveVideo = false) {
-        const parsed = parseQrPayload(rawText);
-        if (!parsed) {
-          setScannerError('未识别到有效的 VibeOne 登录二维码');
-          if (fromLiveVideo) invalidCooldownUntil = Date.now() + 1400;
-          return false;
-        }
-        handlingScan = true;
-        try {
-          closeScanner();
-          if (parsed.kind === 'direct_login') {
-            return await VibeQrApprove.approveDirectLogin(parsed.token);
+        if (bindingScan) {
+          const {onCode, t} = bindingScan;
+          let data;
+          try { data = JSON.parse(rawText); } catch (_) {}
+          if (data?.v !== 2 || data.type !== 'vibeone_device_bind' || data.relay !== location.origin ||
+              typeof data.host_id !== 'string' || !data.host_id || typeof data.code !== 'string' ||
+              !/^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$/.test(data.code)) {
+            setScannerError(t('请扫描当前中继的工作设备绑定二维码。'));
+            return false;
           }
-          return await VibeQrApprove.approveRelayLogin(parsed.token, parsed.origin);
-        } finally {
-          handlingScan = false;
+          closeScanner();
+          await onCode(data.code, data.host_id);
+          return true;
         }
+        return false;
       }
 
       function startScanLoop() {
@@ -176,7 +204,7 @@
 
       async function openScanner() {
         if (typeof closeSidebar === 'function') closeSidebar();
-        if (typeof closeSettingsModal === 'function') closeSettingsModal();
+        if (!bindingScan) return;
         const modal = byId('qr-scanner-modal');
         const pasteBox = byId('qr-scanner-paste-box');
         const pasteInput = byId('qr-scanner-paste-input');
@@ -222,7 +250,7 @@
             video.srcObject = stream;
             await video.play().catch(() => {});
           }
-          setScannerStatus('请将镜头对准另一台设备上的 VibeOne 登录二维码');
+          setScannerStatus(bindingScan ? bindingScan.t('请扫描电脑设置中的工作设备绑定二维码') : '请将镜头对准另一台设备上的 VibeOne 登录二维码');
           startScanLoop();
         } catch (err) {
           const msg = err && err.message ? err.message : (err && err.name ? err.name : 'Permission denied');
@@ -253,7 +281,7 @@
           );
           if (!raw) {
             setScannerError('未在图片中识别到二维码，请重试');
-            setScannerStatus('请将镜头对准另一台设备上的 VibeOne 登录二维码');
+            setScannerStatus(bindingScan ? bindingScan.t('请扫描电脑设置中的工作设备绑定二维码') : '请将镜头对准另一台设备上的 VibeOne 登录二维码');
             return;
           }
           await handleScannedText(raw, false);
@@ -265,9 +293,6 @@
       }
 
       function bindEvents() {
-        const btnSidebarScan = byId('btn-sidebar-scan');
-        const btnSettingsScan = byId('btn-settings-qr-scan');
-        const btnRevokeOthers = byId('btn-revoke-other-sessions');
         const modal = byId('qr-scanner-modal');
         const btnClose = byId('btn-qr-scanner-close');
         const btnPhoto = byId('btn-qr-scanner-photo');
@@ -277,11 +302,6 @@
         const pasteInput = byId('qr-scanner-paste-input');
         const btnPasteGo = byId('btn-qr-scanner-paste-go');
 
-        if (btnSidebarScan) btnSidebarScan.addEventListener('click', openScanner);
-        if (btnSettingsScan) btnSettingsScan.addEventListener('click', openScanner);
-        if (btnRevokeOthers && typeof VibeQrApprove !== 'undefined') {
-          btnRevokeOthers.addEventListener('click', VibeQrApprove.revokeOtherDirectSessions);
-        }
         if (btnClose) btnClose.addEventListener('click', closeScanner);
         if (modal) {
           modal.addEventListener('click', (e) => {
@@ -339,17 +359,9 @@
       if (typeof document !== 'undefined') bindEvents();
 
       return {
-        parseQrPayload,
+        scanBinding, parseQrPayload,
         openScanner,
         closeScanner,
         handleScannedText,
-        checkPendingDirectLoginApprove: () =>
-          typeof VibeQrApprove !== 'undefined' ? VibeQrApprove.checkPendingDirectLoginApprove() : false,
-        checkPendingRelayApproveInDirectMode: () =>
-          typeof VibeQrApprove !== 'undefined' ? VibeQrApprove.checkPendingRelayApproveInDirectMode() : false,
-        approveDirectLogin: (tok) =>
-          typeof VibeQrApprove !== 'undefined' ? VibeQrApprove.approveDirectLogin(tok) : false,
-        approveRelayLogin: (tok, orig) =>
-          typeof VibeQrApprove !== 'undefined' ? VibeQrApprove.approveRelayLogin(tok, orig) : false,
       };
     })();

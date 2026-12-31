@@ -1,5 +1,12 @@
 // Bilingual zh -> en dictionary additions for directory-less general chat sessions
 window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
+  '扫码绑定电脑': 'Scan to link computer',
+  '请扫描电脑设置中的工作设备绑定二维码': 'Scan the work device QR code in computer settings',
+  '工作设备绑定': 'Work device linking',
+  '管理工作设备绑定与远程授权': 'Manage work device linking and remote access',
+  '设备与连接': 'Devices and connections',
+  '设备授权已失效，请重新登录中继账号。': 'Device authorization expired. Sign in to Relay again.',
+  '本机尚未配置中继服务。': 'Relay is not configured on this computer.',
   '通用对话': 'General Chat',
   '通用对话（无工作目录）': 'General Chat (No Directory)',
   '新建对话': 'New Chat',
@@ -42,4 +49,14 @@ window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
   '跳转到原消息': 'Jump to original message',
   '原消息不在当前已加载范围，可向上滚动加载更多历史': 'Original message is not loaded yet — scroll up to load more history',
   '其他账号有未读消息': 'Unread messages in other accounts',
+  '有问题，随便问': 'Ask anything',
+  '更多工具': 'More tools',
+  '输入工具': 'Composer tools',
+  'read-only (只读)': 'Read-only',
+  'on-request (按需审批)': 'On request',
+  'auto (自动执行)': 'Auto',
+  'full-access (完全权限)': 'Full access',
+  '按需审批': 'On request',
+  '自动执行': 'Auto',
+  '完全权限': 'Full access',
 });

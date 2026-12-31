@@ -382,6 +382,7 @@
           if (reqProfile) qs.set('profile', reqProfile);
           if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
           if (forceRefresh) qs.set('refresh', '1');
+          if (state.showCollaborationChildren) qs.set('include_children', '1');
           const url = qs.toString() ? `/api/sessions?${qs.toString()}` : '/api/sessions';
           const res = await apiFetch(url, {
             credentials: 'same-origin',
@@ -389,9 +390,9 @@
           });
           if (res.status === 401 || !res.ok) return;
           const data = await res.json();
-          if (data.current_profile && state.currentProfile && data.current_profile !== state.currentProfile) {
-            return;
-          }
+          if (data.current_profile && state.currentProfile && data.current_profile !== state.currentProfile) return;
+          if (typeof recordSidebarCollaborationData === 'function') recordSidebarCollaborationData(data);
+          if (typeof _recordCollabChildMeta === 'function') _recordCollabChildMeta(data);
           const loadedProfile = data.current_profile || reqProfile;
           _sessionsLastLoadedAt = Date.now();
           _sessionsLastLoadedProfile = loadedProfile;

@@ -6,7 +6,6 @@
       const CONNECT_TIMEOUT_MS = 10000;
       const RPC_TIMEOUT_MS = 30000;
       const CHUNK_BYTES = 48 * 1024;
-
       let ws = null;
       let wsReadyPromise = null;
       let aesKey = null;
@@ -14,56 +13,36 @@
       let rpcCounter = 0;
       let wsStreamCounter = 0;
       let hostOnline = false;
-
       const pendingRpc = new Map();
       const pendingRpcChunks = new Map();
       const virtualSockets = new Map();
       const blobUrlCache = new Map();
-
       function randId(prefix) {
         const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
         let out = '';
         for (let i = 0; i < 10; i += 1) out += chars[Math.floor(Math.random() * chars.length)];
         return `${prefix}_${out}`;
       }
-
+      const LEGACY_STORAGE_KEYS = [CRED_STORAGE_KEY, 'vibeone_relay_muse_tok_v1', 'vibeone_transport_v1'];
       function loadCredentials() {
-        try {
-          const raw = typeof window !== 'undefined' && window.localStorage
-            ? window.localStorage.getItem(CRED_STORAGE_KEY)
-            : null;
-          if (raw) return JSON.parse(raw);
-        } catch (_) {}
-        return null;
+        return (typeof window !== 'undefined' && window.VibeAccountWorkspace?.credential) || null;
       }
-
-      function saveCredentials(cred) {
-        try { if (typeof window !== 'undefined' && window.localStorage) window.localStorage.setItem(CRED_STORAGE_KEY, JSON.stringify(cred)); } catch (_) {}
-        if (typeof VibeTransport !== 'undefined' && VibeTransport.idbPut) VibeTransport.idbPut(CRED_STORAGE_KEY, cred).catch(() => {});
+      function saveCredentials() {}
+      function purgeLegacyCredentials() {
+        for (const key of LEGACY_STORAGE_KEYS) {
+          try { if (typeof window !== 'undefined' && window.localStorage) window.localStorage.removeItem(key); } catch (_) {}
+          if (typeof VibeTransport !== 'undefined' && VibeTransport.idbDelete) VibeTransport.idbDelete(key).catch(() => {});
+        }
       }
-
       function clearCredentials() {
-        try { if (typeof window !== 'undefined' && window.localStorage) window.localStorage.removeItem(CRED_STORAGE_KEY); } catch (_) {}
-        if (typeof VibeTransport !== 'undefined' && VibeTransport.idbDelete) VibeTransport.idbDelete(CRED_STORAGE_KEY).catch(() => {});
+        if (window.VibeAccountWorkspace?.credential) return window.VibeAccountWorkspace.leave();
+        purgeLegacyCredentials();
         disconnect();
       }
-
       async function restoreFromBackup() {
-        if (typeof VibeTransport !== 'undefined' && VibeTransport.restoreConfigFromBackup) {
-          await VibeTransport.restoreConfigFromBackup();
-        }
-        if (loadCredentials()) return true;
-        const saved = typeof VibeTransport !== 'undefined' && VibeTransport.idbGet
-          ? await VibeTransport.idbGet(CRED_STORAGE_KEY)
-          : null;
-        if (!saved || !saved.deviceId || !saved.hostPubB64 || !saved.privateJwk) return false;
-        saveCredentials(saved);
-        if (VibeTransport.getMode() !== 'relay') {
-          VibeTransport.setConfig({ mode: 'relay', relayUrl: saved.relayUrl || '', deviceId: saved.deviceId });
-        }
-        return true;
+        purgeLegacyCredentials();
+        return false;
       }
-
       function normalizeHttpBase(raw) {
         const s = String(raw || '').trim().replace(/\/+$/, '');
         if (!s) return typeof location !== 'undefined' ? location.origin : '';
@@ -71,7 +50,6 @@
         if (s.startsWith('ws://')) return 'http://' + s.slice(5);
         return s;
       }
-
       function normalizeRelayClientWsUrl(raw) {
         const httpBase = normalizeHttpBase(raw);
         const wsBase = httpBase.startsWith('https://')
@@ -81,7 +59,6 @@
             : httpBase;
         return wsBase.endsWith('/relay/client') ? wsBase : `${wsBase}/relay/client`;
       }
-
       function detectClientLabel() {
         const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
         const os = /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android' : /Mac/i.test(ua) ? 'Mac' : /Win/i.test(ua) ? 'Windows' : 'Device';
@@ -106,7 +83,6 @@
         VibeTransport.setConfig({ mode: 'relay', relayUrl: base, deviceId: cred.deviceId });
         return { deviceId: cred.deviceId, clientId: cred.clientId, relayUrl: base };
       }
-
       async function pairWithCode(relayUrl, pairCode) {
         const base = normalizeHttpBase(relayUrl);
         const res = await window.fetch(`${base}/relay/pair/lookup`, {
@@ -149,11 +125,13 @@
         if (wsReadyPromise) return wsReadyPromise;
 
         const cred = loadCredentials();
-        if (!cred || !cred.deviceId || !cred.hostPubB64 || !cred.privateJwk) {
+        if (!cred || !cred.deviceId || (!cred.hostPubB64 && !cred.bindingId) || !cred.privateJwk) {
           throw new Error('Relay is not paired yet');
         }
 
-        const relayWsUrl = normalizeRelayClientWsUrl((cfg && cfg.relayUrl) || cred.relayUrl);
+        const relayWsUrl = cred.bindingId
+          ? location.origin.replace(/^http/, 'ws') + '/relay/v2/client'
+          : normalizeRelayClientWsUrl((cfg && cfg.relayUrl) || cred.relayUrl);
         wsReadyPromise = new Promise((resolve, reject) => {
           const sock = new WebSocket(relayWsUrl);
           ws = sock;
@@ -175,6 +153,7 @@
           sock.onopen = () => {
             const hello = {
               type: 'client_hello',
+              binding_id: cred.bindingId,
               device_id: cred.deviceId,
               client_id: cred.clientId,
               public_key_b64: cred.publicKeyB64,
@@ -186,6 +165,7 @@
           };
 
           sock.onmessage = (ev) => {
+            if (ws !== sock) return;
             let msg;
             try { msg = JSON.parse(ev.data); } catch (_) { return; }
             if (msg.type === 'frame') {
@@ -193,7 +173,7 @@
                 if (ws !== sock || !aesKey) return;
                 try {
                   const inner = await VibeCrypto.decryptFrame(aesKey, msg);
-                  handleDecryptedInner(inner);
+                  if (ws === sock) handleDecryptedInner(inner);
                 } catch (err) {
                   if (typeof console !== 'undefined') console.warn('Relay frame decrypt failed:', err);
                 }
@@ -201,6 +181,11 @@
               return;
             }
             if (msg.type === 'client_ready') {
+              if (cred.bindingId) {
+                if (msg.device_id !== cred.deviceId || !msg.client_id || !msg.host_pub_b64) return sock.close();
+                cred.clientId = msg.client_id;
+                cred.hostPubB64 = msg.host_pub_b64;
+              }
               hostOnline = Boolean(msg.host_online);
               if (hostOnline && msg.paired && (cred.pendingPairCode || cred.pendingAuthTicket)) {
                 delete cred.pendingPairCode;
@@ -210,12 +195,9 @@
               decryptQueue = decryptQueue.then(async () => {
                 try {
                   const priv = await VibeCrypto.importPrivateKey(cred.privateJwk);
-                  aesKey = await VibeCrypto.deriveSessionKey(
-                    priv,
-                    cred.publicKeyB64,
-                    cred.hostPubB64,
-                    cred.deviceId
-                  );
+                  const key = await VibeCrypto.deriveSessionKey(priv, cred.publicKeyB64, cred.hostPubB64, cred.deviceId);
+                  if (ws !== sock) return;
+                  aesKey = key;
                   clearConnectTimer();
                   if (!settled) { settled = true; resolve(); }
                 } catch (err) {
@@ -252,14 +234,16 @@
             clearConnectTimer();
             if (!settled) {
               settled = true;
-              wsReadyPromise = null;
+              if (ws === sock) wsReadyPromise = null;
               reject(new Error('Relay WebSocket connection error'));
             }
           };
 
-          sock.onclose = () => {
+          sock.onclose = (event) => {
             clearConnectTimer();
-            if (ws === sock) { ws = null; aesKey = null; wsReadyPromise = null; hostOnline = false; }
+            if (ws !== sock) { if (!settled) reject(new Error('Connection replaced')); return; }
+            ws = null; aesKey = null; wsReadyPromise = null; hostOnline = false;
+            if (cred.bindingId) window.VibeAccountWorkspace.closed(event?.code);
             if (!settled) {
               settled = true;
               reject(new Error('Relay WebSocket closed before ready'));
@@ -276,13 +260,15 @@
       async function sendEncryptedInner(inner, cfg) {
         await ensureConnected(cfg);
         const cred = loadCredentials();
+        const socket = ws;
         seqCounter += 1;
         const env = await VibeCrypto.encryptFrame(aesKey, inner, {
           deviceId: cred.deviceId,
           clientId: cred.clientId,
           seq: seqCounter,
         });
-        ws.send(JSON.stringify(env));
+        if (ws !== socket) throw new Error('Connection replaced');
+        socket.send(JSON.stringify(env));
       }
 
       function makeResponse(resPayload, rawBytes = null) {
@@ -493,7 +479,7 @@
         VibeTransport.registerDriver('relay', { fetch: relayFetch, openSocket: relayOpenSocket, fetchAssetBlobUrl: relayFetchAssetBlobUrl });
       }
 
-      return { pairWithCode, pairWithCredentials, loadCredentials, clearCredentials, restoreFromBackup, disconnect, normalizeHttpBase, randId, isHostOnline: () => hostOnline };
+      return { connectAccount: () => ensureConnected(), pairWithCode, pairWithCredentials, loadCredentials, clearCredentials, purgeLegacyCredentials, restoreFromBackup, disconnect, normalizeHttpBase, randId, isHostOnline: () => hostOnline };
     })();
 
     if (typeof window !== 'undefined') window.vibeRelay = VibeRelay;

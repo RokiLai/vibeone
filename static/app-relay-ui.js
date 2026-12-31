@@ -22,12 +22,101 @@
         }
       }
 
+      let bindingBusy = false;
+      let bindingTimer;
+      async function refreshBinding(hostBox, action = 'status', target = '') {
+        if (bindingBusy) return;
+        bindingBusy = true;
+        clearTimeout(bindingTimer);
+        const t = text => document.documentElement.lang === 'en'
+          ? window.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN[text] || text : text;
+        let card = byId('host-account-binding');
+        if (!card) {
+          card = document.createElement('section');
+          card.id = 'host-account-binding';
+          card.className = 'space-y-2 border-b border-border pb-3 text-xs text-slate-300';
+          card.dataset.i18nSkip = '1';
+          hostBox.prepend(card);
+        }
+        function add(tag, text, cls = '') {
+          const node = document.createElement(tag);
+          node.className = cls;
+          node.textContent = text;
+          card.append(node);
+          return node;
+        }
+        function button(label, name, handler, primary = false) {
+          const btn = add('button', t(label), 'rounded-lg px-3 py-2 mr-2 font-medium ' +
+            (primary ? 'bg-blue-600 text-white' : 'border border-border bg-bg'));
+          btn.type = 'button';
+          btn.dataset.bindingAction = name;
+          btn.onclick = handler;
+        }
+        const run = (name, id) => refreshBinding(hostBox, name, id);
+        card.querySelectorAll('button').forEach(b => b.disabled = true);
+        try {
+          const res = await window.fetch('/api/relay/binding/' + action, {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: {'Content-Type':'application/json'}, body: JSON.stringify({target}),
+          });
+          if (!res.ok) throw Error();
+          const data = await res.json();
+          if (data.code) {
+            bindingTimer = setTimeout(() => {
+              if (!byId('settings-modal')?.classList.contains('hidden')) run('status', data.request_id);
+            }, 2000);
+            if (card.dataset.pending === data.request_id) {
+              card.firstElementChild.textContent = t('工作设备绑定') + ' · ' + t(data.connected ? '在线' : '离线');
+              card.querySelectorAll('button').forEach(b => b.disabled = false);
+              return;
+            }
+          }
+          card.dataset.pending = data.request_id || '';
+          card.replaceChildren();
+          if (data.unbound_locally) {
+            add('p', t('本机已解绑，请在手机上检查并移除旧设备。'));
+            button('刷新设备', 'status', () => run('status'));
+            return;
+          }
+          add('div', t('工作设备绑定') + ' · ' + t(data.connected ? '在线' : '离线'), 'font-medium text-white');
+          if (data.bound) {
+            add('p', data.email, 'break-all text-emerald-300');
+            add('p', t('同一账号登录的手机或浏览器均可直接连接本机。'), 'text-slate-400');
+            button('解绑', 'unbind', () => {
+              if (window.confirm(t('确认解除本机与该账号的绑定？'))) run('unbind', data.binding_id);
+            });
+          } else if (data.code) {
+            add('p', t('用手机在「设置 → Relay 账号中心 → 添加设备」中扫码或输入授权码。请勿分享给他人。'));
+            if (data.svg) {
+              const img = add('img', '', 'mx-auto rounded-lg');
+              img.width = img.height = 220;
+              img.alt = t('工作设备绑定');
+              img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data.svg);
+            }
+            add('div', data.code, 'font-mono text-lg text-center select-all text-emerald-300');
+            add('p', t('有效期至') + ' ' + new Date(data.expires_at * 1000).toLocaleTimeString(), 'text-center');
+            button('重新生成', 'start', () => run('start', data.request_id));
+            button('取消', 'cancel', () => run('cancel', data.request_id));
+          } else {
+            add('p', t('绑定后，登录同一账号的手机或浏览器即可远程访问本机工作台。'));
+            button('绑定账号', 'start', () => run('start'), true);
+          }
+        } catch (_) {
+          delete card.dataset.pending;
+          card.replaceChildren();
+          add('p', t('绑定操作失败，请刷新并检查中继连接。'));
+          button('刷新设备', 'status', () => run('status'));
+        } finally {
+          bindingBusy = false;
+        }
+      }
+
       async function refreshHostRelayInfo() {
         const hostBox = byId('relay-host-box');
         const codeEl = byId('relay-host-pair-code');
         const devEl = byId('relay-host-device-id');
         const listEl = byId('relay-clients-list');
-        if (!hostBox) return;
+        if (!hostBox || document.body.dataset.vibeoneRelay === '1') return;
         try {
           const res = await apiFetch('/api/relay/status', { credentials: 'same-origin' });
           if (!res.ok) {
@@ -36,10 +125,18 @@
           }
           const st = await res.json();
           if (!st.enabled) {
-            hostBox.classList.add('hidden');
+            hostBox.classList.remove('hidden');
+            const note = byId('relay-disabled-note') || document.createElement('p');
+            note.id = 'relay-disabled-note';
+            note.textContent = '本机尚未配置中继服务。';
+            hostBox.prepend(note);
             return;
           }
+          byId('relay-disabled-note')?.remove();
           hostBox.classList.remove('hidden');
+          if (typeof VibeTransport !== 'undefined' && VibeTransport.getMode() === 'direct' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname)) {
+            refreshBinding(hostBox);
+          }
           if (devEl) devEl.textContent = st.device_id || '-';
           if (codeEl) codeEl.textContent = st.pair_code || (st.connected ? '生成中...' : '未连接中继');
           const urlInput = byId('relay-url-input');
@@ -142,24 +239,6 @@
       }
 
       function bindEvents() {
-        const btnSettings = byId('btn-sidebar-settings') || byId('btn-settings');
-        const btnShowPair = byId('btn-offline-show-pair');
-        const pairBox = byId('offline-relay-pair-box');
-
-        if (btnShowPair && pairBox) {
-          btnShowPair.addEventListener('click', () => {
-            pairBox.classList.remove('hidden');
-            btnShowPair.classList.add('hidden');
-          });
-        }
-
-        if (btnSettings) {
-          btnSettings.addEventListener('click', () => {
-            renderModeBadge();
-            refreshHostRelayInfo();
-          });
-        }
-
         renderModeBadge();
         installRelayImageHydrator();
       }
@@ -220,31 +299,9 @@
         });
       }
 
-      async function maybeAutoPairFromUrl() {
-        if (typeof location === 'undefined' || typeof URLSearchParams === 'undefined') return false;
-        const params = new URLSearchParams(location.search || '');
-        const code = (params.get('relay_code') || '').trim();
-        if (!code) return false;
-        const relayUrl = (params.get('relay_url') || location.origin).trim();
-        try {
-          await VibeRelay.pairWithCode(relayUrl, code);
-          renderModeBadge();
-          params.delete('relay_code');
-          params.delete('relay_url');
-          const nextQs = params.toString();
-          const cleanUrl = `${location.pathname}${nextQs ? `?${nextQs}` : ''}${location.hash || ''}`;
-          if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
-            history.replaceState(null, '', cleanUrl);
-          }
-          return true;
-        } catch (_) {
-          return false;
-        }
-      }
-
       if (typeof document !== 'undefined') {
         bindEvents();
       }
 
-      return { renderModeBadge, refreshHostRelayInfo, maybeAutoPairFromUrl };
+      return { renderModeBadge, refreshHostRelayInfo };
     })();

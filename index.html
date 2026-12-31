@@ -51,100 +51,11 @@
       >
         重新连接
       </button>
-      <button
-        id="btn-offline-show-pair"
-        type="button"
-        class="hidden w-full rounded-xl border border-border/80 bg-bg/60 hover:bg-bg transition py-2 text-xs text-slate-300"
-      >
-        更换连接 / 重新认证
-      </button>
-      <div id="offline-relay-pair-box" class="pt-3 border-t border-border/60 text-left space-y-2.5">
-        <div id="offline-relay-bind-card" class="hidden rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 space-y-2.5 text-center">
-          <div class="text-xs font-medium text-emerald-200">已收到本机绑定授权</div>
-          <div class="text-[11px] text-slate-300">点击下方按钮创建 Passkey（存入钥匙串），以后所有设备直接刷面容连接本机。</div>
-          <button
-            id="btn-offline-relay-bind-passkey"
-            type="button"
-            class="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] transition py-2.5 text-xs font-medium text-white"
-          >创建 Passkey 并立即连接</button>
-        </div>
-        <div class="text-[11px] font-medium text-slate-300">通过本机 Passkey 或已绑定手机扫码连接</div>
-        <div class="flex items-center gap-2">
-          <button
-            id="btn-offline-relay-passkey"
-            type="button"
-            class="hidden flex-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] transition py-2.5 text-xs font-medium text-white"
-          >Passkey 一键连接</button>
-          <button
-            id="btn-offline-relay-qr"
-            type="button"
-            class="flex-1 rounded-xl border border-border bg-bg hover:bg-card active:scale-[0.99] transition py-2.5 text-xs font-medium text-slate-200"
-          >手机扫码登录</button>
-        </div>
-        <div id="offline-relay-devices-box" class="hidden rounded-xl border border-border/80 bg-bg/80 p-3 text-left space-y-2">
-          <div class="text-[11px] font-medium text-slate-300">选择要连接的电脑</div>
-          <div id="offline-relay-devices-list" class="space-y-1.5"></div>
-        </div>
-        <div id="offline-relay-qr-box" class="hidden rounded-xl border border-border/80 bg-bg/80 p-3 text-center space-y-2">
-          <div id="offline-relay-qr-img" class="w-40 h-40 mx-auto rounded-lg overflow-hidden bg-white p-1"></div>
-          <p id="offline-relay-qr-status" class="text-[11px] text-slate-400"></p>
-        </div>
-        <p id="offline-relay-error" class="hidden text-[11px] text-rose-400"></p>
-      </div>
     </div>
   </div>
 
-  <!-- Auth Overlay -->
-  <div id="auth-overlay" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-[#0b0f17]/95 backdrop-blur-md p-6">
-    <div class="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-2xl">
-      <div class="flex items-center justify-between gap-2 mb-4">
-        <div class="flex items-center gap-3 min-w-0">
-          <img src="/icon-192.png?v=3" alt="VibeOne" class="w-10 h-10 rounded-xl shrink-0" />
-          <div class="min-w-0">
-            <h1 class="text-lg font-semibold text-white">VibeOne</h1>
-            <p class="text-xs text-slate-400">使用 Passkey 登录</p>
-          </div>
-        </div>
-        <div class="inline-flex items-center rounded-lg border border-border bg-bg p-0.5 shrink-0" data-i18n-skip="1">
-          <button type="button" data-lang-choice="zh" class="px-2 py-1 rounded-md text-[11px] font-medium border border-transparent transition">中文</button>
-          <button type="button" data-lang-choice="en" class="px-2 py-1 rounded-md text-[11px] font-medium border border-transparent transition">EN</button>
-        </div>
-      </div>
-      <div id="direct-passkey-bind-card" class="hidden mb-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 space-y-2 text-center">
-        <div class="text-xs font-medium text-emerald-200">已收到本机公网 Passkey 绑定授权</div>
-        <div class="text-[11px] text-slate-300">点击下方按钮创建 Passkey 并直接登录（存入钥匙串）。</div>
-        <button
-          id="btn-direct-passkey-bind-now"
-          type="button"
-          class="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] transition py-2.5 text-xs font-medium text-white"
-        >创建 Passkey 并登录</button>
-      </div>
-      <div class="space-y-3">
-        <p id="auth-error" class="hidden text-xs text-rose-400"></p>
-        <button
-          id="btn-passkey-login"
-          type="button"
-          class="hidden w-full rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-[0.99] transition py-3 text-sm font-medium text-emerald-200 flex items-center justify-center gap-2"
-        >
-          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg>
-          <span>使用 Passkey / 面容解锁</span>
-        </button>
-        <button
-          id="btn-direct-qr-login"
-          type="button"
-          class="w-full rounded-xl border border-border bg-bg hover:bg-card active:scale-[0.99] transition py-2.5 text-xs font-medium text-slate-200 flex items-center justify-center gap-2"
-        >
-          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75zM6.75 16.5h.75v.75h-.75v-.75zM16.5 6.75h.75v.75h-.75v-.75zM13.5 13.5h.75v.75h-.75v-.75zM13.5 19.5h.75v.75h-.75v-.75zM19.5 13.5h.75v.75h-.75v-.75zM19.5 19.5h.75v.75h-.75v-.75zM16.5 16.5h.75v.75h-.75v-.75z"/></svg>
-          <span>已登录设备扫码登录</span>
-        </button>
-        <div id="direct-login-qr-box" class="hidden rounded-xl border border-border/80 bg-bg/80 p-3 text-center space-y-2">
-          <div id="direct-login-qr-img" class="w-40 h-40 mx-auto rounded-lg overflow-hidden bg-white p-1"></div>
-          <p id="direct-login-qr-status" class="text-[11px] text-slate-400"></p>
-        </div>
-        <p class="text-[11px] text-slate-400 leading-relaxed">若尚未绑定 Passkey，请在本机打开 <code class="text-slate-300">127.0.0.1</code> 的「设置 → 密钥与远程连接」生成公网直连绑定二维码并用手机扫码。</p>
-      </div>
-    </div>
-  </div>
+  <!-- Connection state marker used by the shared socket and gesture handlers. -->
+  <div id="auth-overlay" class="hidden"></div>
 
   <!-- Main Remote Control Shell (Left Sidebar + Main Chat Canvas) -->
   <div id="app">
@@ -245,15 +156,6 @@
       <div id="sidebar-footer" class="safe-bottom px-3 pt-2 border-t border-border/80 flex items-center justify-between gap-2 text-[11px] shrink-0">
         <span id="sidebar-usage" class="text-slate-400 truncate">上下文: -</span>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button
-            id="btn-sidebar-scan"
-            type="button"
-            class="px-2.5 py-1.5 rounded-xl border border-border/80 bg-bg hover:bg-card active:scale-95 text-slate-300 hover:text-slate-100 inline-flex items-center gap-1 transition shrink-0"
-            title="扫一扫登录其他设备"
-          >
-            <svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/></svg>
-            <span>扫一扫</span>
-          </button>
           <button
             id="btn-sidebar-settings"
             type="button"
@@ -397,9 +299,9 @@
             <div id="queue-list" class="max-h-36 overflow-y-auto divide-y divide-border/50"></div>
           </div>
 
-          <div id="composer-card" class="rounded-2xl border border-border bg-surface focus-within:border-blue-500/70 transition shadow-lg">
+          <div id="composer-card" class="composer-card transition">
             <!-- Active Quote Reply Banner -->
-            <div id="quote-preview-bar" class="hidden px-2.5 pt-2">
+            <div id="quote-preview-bar" class="hidden px-3 pt-2.5">
               <div class="flex items-start gap-2 rounded-xl border border-blue-500/25 bg-[#0d1422] px-2.5 py-2">
                 <span class="mt-0.5 w-[2.5px] self-stretch rounded-full bg-blue-400/90 shrink-0"></span>
                 <button id="quote-preview-jump" type="button" class="flex-1 min-w-0 text-left group focus:outline-none" title="定位到原消息">
@@ -416,63 +318,46 @@
             </div>
 
             <!-- Pending Image Previews -->
-            <div id="image-preview-row" class="hidden flex items-center gap-2 overflow-x-auto px-3 pt-2 pb-1"></div>
+            <div id="image-preview-row" class="hidden flex items-center gap-2 overflow-x-auto px-4 pt-3 pb-1"></div>
 
             <!-- Text Input -->
-            <textarea
-              id="prompt-input"
-              rows="1"
-              placeholder="发指令、粘贴或拖入图片，输入 / 呼出命令..."
-              class="w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[15px] leading-snug text-slate-100 placeholder-slate-500 focus:outline-none max-h-36 overflow-y-auto"
-            ></textarea>
+            <textarea id="prompt-input" rows="1" placeholder="有问题，随便问" class="composer-textarea w-full resize-none bg-transparent text-slate-100 placeholder-slate-500 focus:outline-none max-h-36 overflow-y-auto"></textarea>
 
-            <!-- Inline Controls Toolbar (Clean: Upload, Model/Level, Mode, Merged Send/Stop) -->
-            <div class="px-2 pb-1.5 pt-0.5 flex items-center justify-between gap-1.5">
-              <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto">
+            <!-- Spacious Minimal Bottom Bar: + upload, Borderless Model + Level, Mode, Collab, Send/Stop -->
+            <div class="composer-bar flex items-center justify-between gap-2">
+              <div class="composer-controls flex items-center gap-1.5 min-w-0 flex-1">
                 <input id="image-input" type="file" accept="image/*" multiple class="hidden" />
-                <button
-                  id="btn-upload"
-                  type="button"
-                  class="shrink-0 w-8 h-8 rounded-xl hover:bg-card active:scale-95 flex items-center justify-center text-slate-300 hover:text-white transition"
-                  title="上传图片 / 拍照"
-                >
-                  <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 19.5h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/>
-                  </svg>
+                <button id="btn-upload" type="button" class="composer-plus-btn shrink-0" title="上传图片 / 拍照">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m7-7H5"/></svg>
                 </button>
 
-                <!-- 2-Level Model Picker Pill -->
-                <button
-                  id="btn-model"
-                  type="button"
-                  class="max-w-[205px] sm:max-w-[260px] h-8 px-2.5 rounded-xl border border-border/80 bg-bg hover:bg-card active:scale-[0.98] inline-flex items-center gap-1 text-xs text-slate-200 transition min-w-0 shrink"
-                  title="切换模型与思考档位"
-                >
-                  <svg class="w-3.5 h-3.5 shrink-0 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>
-                  <span id="btn-model-label" class="truncate">模型</span>
-                  <svg class="w-3 h-3 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+                <!-- Borderless Model Name + Subtle Level -->
+                <button id="btn-model" type="button" class="composer-model-btn" title="切换模型与思考档位">
+                  <span id="btn-model-label" class="composer-model-name">模型</span>
+                  <span id="btn-model-level" class="composer-model-level hidden" data-i18n-skip="1"></span>
                 </button>
-
-                <!-- Execution Mode Pill -->
-                <select
-                  id="mode-select"
-                  title="执行模式"
-                  class="h-8 max-w-[106px] rounded-xl border border-border/80 bg-bg hover:bg-card px-2 text-xs text-slate-300 focus:outline-none focus:border-blue-500 shrink-0"
-                ></select>
               </div>
 
-              <!-- Merged Send / Stop Action Button -->
-              <div class="flex items-center shrink-0">
-                <button
-                  id="btn-send"
-                  type="button"
-                  data-action="send"
-                  class="w-8 h-8 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 flex items-center justify-center text-white disabled:opacity-40 transition"
-                  title="发送 (Shift+Enter)"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 10.5L12 3m0 0l7.5 7.5M12 3v18"/>
-                  </svg>
+              <!-- Right Actions: Mode (Codex-style gear/label), Collaboration, Merged Send / Stop -->
+              <div class="flex items-center gap-1 shrink-0">
+                <div id="composer-mode-wrap" class="relative flex items-center shrink-0">
+                  <select id="mode-select" title="执行模式" class="hidden"></select>
+                  <button id="btn-mode" type="button" class="composer-mode-btn" title="执行模式" aria-haspopup="menu" aria-expanded="false">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"/>
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                    <span id="btn-mode-label" class="composer-mode-label" data-i18n-skip="1">自动执行</span>
+                    <svg class="composer-mode-caret w-3 h-3 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+                  </button>
+                  <div id="mode-menu" class="composer-mode-menu hidden" role="menu" aria-label="执行模式">
+                    <div class="composer-mode-menu-hd">执行模式</div>
+                    <div id="mode-menu-list" class="flex flex-col gap-0.5"></div>
+                  </div>
+                </div>
+                <div id="composer-collab-slot" class="flex items-center shrink-0"></div>
+                <button id="btn-send" type="button" data-action="send" class="composer-send-btn" title="发送 (Shift+Enter)">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 10.5L12 3m0 0l7.5 7.5M12 3v18"/></svg>
                 </button>
               </div>
             </div>

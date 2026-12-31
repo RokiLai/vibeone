@@ -20,7 +20,9 @@
       if (last && last.classList && last.classList.contains('process-group')) {
         if (isLive && last.dataset.live !== '1') {
           last.dataset.live = '1';
-          if (last.dataset.userToggled !== '1') last.open = true;
+          if (last.dataset.userToggled !== '1' && !last.classList.contains('collab-process-group')) {
+            last.open = true;
+          }
         }
         return last;
       }
@@ -47,11 +49,21 @@
       const children = Array.from(body.children);
       let thoughtCount = 0;
       let toolCount = 0;
+      let collabCount = 0;
       let hasError = false;
       let latestPreview = '';
+      let latestCollabPreview = '';
 
       children.forEach((el) => {
         const t = el.dataset.itemType;
+        if (el.dataset.collabReq === '1') {
+          collabCount += 1;
+          if (el.dataset.collabPreview) {
+            latestCollabPreview = el.dataset.collabPreview;
+            latestPreview = el.dataset.collabPreview;
+          }
+          return;
+        }
         const item = state.itemsById.get(el.dataset.itemId);
         if (t === 'thought') {
           thoughtCount += 1;
@@ -62,6 +74,8 @@
           if (item) latestPreview = item.title || item.name || toolKindLabel(item);
         }
       });
+
+      group.classList.toggle('collab-process-group', collabCount > 0);
 
       const isLive = group.dataset.live === '1';
       const iconEl = group.querySelector('.pg-icon');
@@ -78,24 +92,29 @@
 
       const isMuse = state.currentBackend === 'muse';
       const parts = [];
+      if (collabCount > 0) parts.push(`${collabCount} 步协作`);
       if (thoughtCount > 0) parts.push(isMuse ? `${thoughtCount} 步` : `${thoughtCount} 步思考`);
       if (toolCount > 0) parts.push(`${toolCount} 次工具`);
       const statsStr = parts.join(' · ') || '处理中';
 
       if (isLive) {
-        titleEl.textContent = `正在执行 · ${statsStr}`;
+        titleEl.textContent = `${collabCount > 0 ? '正在协作' : '正在执行'} · ${statsStr}`;
         titleEl.className = 'pg-title font-medium text-blue-300 shrink-0';
-        previewEl.textContent = latestPreview ? `· ${latestPreview}` : '';
+        const preview = latestPreview || latestCollabPreview;
+        previewEl.textContent = preview ? `· ${preview}` : '';
       } else {
         const label =
-          thoughtCount > 0 && toolCount === 0
+          collabCount > 0
+            ? `协作过程 · ${statsStr}`
+            : thoughtCount > 0 && toolCount === 0
             ? `${isMuse ? '执行过程' : '思考过程'} · ${thoughtCount} 步`
             : toolCount > 0 && thoughtCount === 0
             ? `工具执行 · ${toolCount} 次`
             : `执行过程 · ${statsStr}`;
         titleEl.textContent = label;
         titleEl.className = 'pg-title font-medium text-slate-300 shrink-0';
-        previewEl.textContent = latestPreview ? `· ${latestPreview}` : '';
+        const preview = collabCount > 0 ? (latestCollabPreview || latestPreview) : latestPreview;
+        previewEl.textContent = preview ? `· ${preview}` : '';
       }
     }
 

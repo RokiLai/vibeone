@@ -166,7 +166,7 @@
       _profilesLoadProfile = reqProfile;
       const promise = (async () => {
         try {
-          const qs = reqProfile ? `?profile=${encodeURIComponent(reqProfile)}` : '';
+          const qs = reqProfile && reqProfile !== 'muse' ? `?profile=${encodeURIComponent(reqProfile)}` : '';
           const res = await apiFetch(`/api/profiles${qs}`, { credentials: 'same-origin' });
           let list = [];
           let serverCur = '';

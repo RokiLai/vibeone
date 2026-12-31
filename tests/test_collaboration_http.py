@@ -302,3 +302,94 @@ class LocalHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.release.set()
             payload["timeout"] = 2
             self.assertFalse((await self.call("tasks/wait", payload))["timed_out"])
+
+    async def test_model_selection_and_validation(self):
+        self.manager.backend = "agy"
+        self.manager.available_models = [
+            {"modelId": "MODEL_NEON_HIGH", "name": "Gemini Neon (High)"},
+            {"modelId": "MODEL_NEON_LOW", "name": "Gemini Neon (Low)"},
+        ]
+        self.manager.current_model = "MODEL_NEON_LOW"
+        self.manager._send_request = AsyncMock()
+        self.pool._managers = {"agy": self.manager}
+        async with listener(self.pool, self.env) as self.port:
+            agents = await self.call("agents")
+            agy = next(a for a in agents if a["profile"] == "agy")
+            self.assertEqual(agy["default_model"], "MODEL_NEON_LOW")
+            self.assertEqual(
+                agy["models"],
+                [
+                    {"id": "MODEL_NEON_HIGH", "name": "Gemini Neon (High)"},
+                    {"id": "MODEL_NEON_LOW", "name": "Gemini Neon (Low)"},
+                ],
+            )
+            await self.call("tasks", dict(self.data, model="does-not-exist"), key="bad", expected=422)
+            created = await self.call("tasks", dict(self.data, model="Gemini Neon (High)"), key="ok", expected=202)
+            self.assertEqual(created["model"], "Gemini Neon (High)")
+            self.release.set()
+            result = await self.call("tasks/" + created["task_id"] + "/result")
+            self.assertEqual(result["status"], "submitted")
+            self.manager._apply_preferred_model.assert_not_awaited()
+            self.manager._send_request.assert_awaited_once_with(
+                "session/set_model",
+                {"sessionId": "child", "modelId": "MODEL_NEON_HIGH"},
+                timeout=10.0,
+            )
+
+    async def test_task_group_metadata_validation_and_persistence(self):
+        async with listener(self.pool, self.env) as self.port:
+            await self.call("tasks", dict(self.data, group_id="   "), key="blank-gid", expected=422)
+            await self.call("tasks", dict(self.data, project="  "), key="blank-proj", expected=422)
+            await self.call("tasks", dict(self.data, group_title="\t"), key="blank-gt", expected=422)
+
+            grouped = dict(
+                self.data,
+                project=" 多设备接入 ",
+                group_id=" P1C ",
+                group_title=" 邀请注册与认证 ",
+            )
+            created = await self.call("tasks", grouped, key="grp-1", expected=202)
+            self.assertEqual(created["project"], "多设备接入")
+            self.assertEqual(created["group_id"], "P1C")
+            self.assertEqual(created["group_title"], "邀请注册与认证")
+            self.release.set()
+            result = await self.call("tasks/" + created["task_id"] + "/result")
+            self.assertEqual(result["status"], "submitted")
+            self.assertEqual(result["group_id"], "P1C")
+            listed = await self.call("tasks")
+            self.assertEqual(listed[0]["project"], "多设备接入")
+            self.assertEqual(listed[0]["group_title"], "邀请注册与认证")
+
+            revised = await self.call(
+                "tasks/" + created["task_id"] + "/messages",
+                {"instruction": "Polish details"},
+                key="grp-rev-1",
+                expected=202,
+            )
+            self.assertEqual(revised["group_id"], "P1C")
+            self.assertEqual(revised["group_title"], "邀请注册与认证")
+            self.assertEqual(revised["project"], "多设备接入")
+
+    async def test_auto_generated_group_fallback_and_idempotency(self):
+        async with listener(self.pool, self.env) as self.port:
+            plain = dict(self.data, title="修复登录超时问题")
+            created = await self.call("tasks", plain, key="auto-1", expected=202)
+            self.assertEqual(created["group_title"], "修复登录超时问题")
+            self.assertNotIn("group_id", created)
+            retry = await self.call("tasks", plain, key="auto-1", expected=202)
+            self.assertEqual(retry["task_id"], created["task_id"])
+            self.assertEqual(retry["group_title"], "修复登录超时问题")
+
+            self.release.set()
+            await self.call("tasks/wait", {"task_ids": [created["task_id"]], "timeout": 3})
+
+            staged = dict(self.data, title="[P2A] 收尾检查")
+            staged_task = await self.call("tasks", staged, key="auto-2", expected=202)
+            self.assertEqual(staged_task["group_id"], "P2A")
+            self.assertNotIn("group_title", staged_task)
+
+            long_title = "这是一个非常非常长的协作任务标题用来验证自动生成组名时会被优雅截断而不是超长显示超出部分"
+            await self.call("tasks/wait", {"task_ids": [staged_task["task_id"]], "timeout": 3})
+            long_task = await self.call("tasks", dict(self.data, title=long_title), key="auto-3", expected=202)
+            self.assertEqual(len(long_task["group_title"]), 40)
+            self.assertTrue(long_task["group_title"].endswith("…"))

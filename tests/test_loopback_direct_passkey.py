@@ -6,6 +6,8 @@ import unittest
 
 os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-master-token")
 
+from fastapi import FastAPI
+
 import server
 from vibeone.auth_http import is_direct_loopback_request
 from vibeone.relay_asgi import invoke_asgi_http
@@ -44,9 +46,14 @@ class LoopbackAuthAndDirectPasskeyQrTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_direct_passkey_bind_qr_and_register_options(self):
+        # Preserve the legacy protocol assertions on an isolated router. The
+        # production application rejects these routes in test_host_access.
+        self.legacy_app = FastAPI()
+        self.legacy_app.include_router(server.build_auth_router(
+            server.require_http_auth, lambda: server.store, legacy_direct_login=True)[0])
         # 1. Invalid bind_token rejected with 403
         st, _, _ = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             "/api/auth/passkey/register/options",
             headers={"host": "agy.rokilai.online", "content-type": "application/json"},
@@ -56,7 +63,7 @@ class LoopbackAuthAndDirectPasskeyQrTest(unittest.IsolatedAsyncioTestCase):
 
         # 2. Authorized host generates QR bind token & SVG
         st, _, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             "/api/auth/passkey/bind-qr",
             headers={"content-type": "application/json"},
@@ -71,7 +78,7 @@ class LoopbackAuthAndDirectPasskeyQrTest(unittest.IsolatedAsyncioTestCase):
 
         # 3. Public client uses bind_token without auth cookie/token -> gets WebAuthn options
         st, _, body = await invoke_asgi_http(
-            server.app,
+            self.legacy_app,
             "POST",
             "/api/auth/passkey/register/options",
             headers={

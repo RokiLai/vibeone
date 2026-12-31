@@ -6,7 +6,7 @@ import json
 import re
 import secrets
 
-from .binding import SessionBinding
+from .binding import SessionBinding, get_binding
 
 MAX_CALLS = 12
 TASK_ID = re.compile(r"[a-f0-9]{32}")
@@ -71,7 +71,10 @@ def _request(binding, key, method, path, data):
             return {"status": response.status, "error": "Request rejected. Do not retry blindly."}
         result = json.loads(response.read())
         if path == "tasks" and method == "GET":
-            result = [{k: r[k] for k in ("task_id", "title", "agent", "status")} for r in result[:20]]
+            result = [
+                {k: r[k] for k in ("task_id", "title", "agent", "status", "group_id", "group_title") if k in r}
+                for r in result[:20]
+            ]
         return result
     except (OSError, http.client.HTTPException, ValueError):
         raise RuntimeError("VibeOne HTTP request failed. Check task status before retrying.") from None
@@ -81,7 +84,7 @@ def _request(binding, key, method, path, data):
 
 def _active(manager, rt, binding):
     return (isinstance(binding, SessionBinding) and binding.ready and rt.is_busy
-            and getattr(manager, "_delegation_binding", None) is binding
+            and get_binding(manager, rt.session_id) is binding
             and manager._runtimes.get(rt.session_id) is rt
             and binding.matches(manager, rt.session_id, rt.workdir))
 
@@ -103,7 +106,7 @@ async def _forward(binding, rt, request, turn_key):
 async def send_prompt(manager, rt, blocks):
     """Keep an ACP exchange and its bounded HTTP follow-ups in one visible user turn."""
     sid = rt.session_id
-    binding = getattr(manager, "_delegation_binding", None)
+    binding = get_binding(manager, sid)
     if not _active(manager, rt, binding):
         return await manager._send_request("session/prompt", {"sessionId": sid, "prompt": blocks}, timeout=None)
 

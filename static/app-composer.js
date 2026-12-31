@@ -198,20 +198,18 @@
         state.uploadedImages.length > 0 ||
         Boolean(state.quotedReply && (state.quotedReply.text || state.quotedReply.excerpt));
       const showStop = state.isBusy && !hasDraft;
-      const mode = showStop ? 'stop' : state.isBusy ? 'queue' : 'send';
+      const mode = showStop ? 'stop' : state.isBusy ? 'queue' : hasDraft ? 'ready' : 'idle';
       if (mode === _lastComposerBtnMode) return;
       _lastComposerBtnMode = mode;
       if (showStop) {
         els.btnSend.dataset.action = 'stop';
         els.btnSend.title = '中断当前任务';
-        els.btnSend.className =
-          'w-8 h-8 rounded-xl border border-rose-500/50 bg-rose-500/20 hover:bg-rose-500/30 active:scale-95 flex items-center justify-center text-rose-200 transition';
+        els.btnSend.className = 'composer-send-btn is-stop';
         els.btnSend.innerHTML = STOP_ICON_SVG;
       } else {
         els.btnSend.dataset.action = 'send';
         els.btnSend.title = state.isBusy ? '加入待发送队列' : '发送消息';
-        els.btnSend.className =
-          'w-8 h-8 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 flex items-center justify-center text-white disabled:opacity-40 transition';
+        els.btnSend.className = hasDraft ? 'composer-send-btn is-ready' : 'composer-send-btn';
         els.btnSend.innerHTML = SEND_ICON_SVG;
       }
     }

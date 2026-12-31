@@ -5,6 +5,8 @@ import secrets
 import time
 from pathlib import Path
 
+from .policy import decision_guide
+
 
 class SessionBinding:
     def __init__(self, dispatcher, port, expires, *, acp=False):
@@ -24,7 +26,7 @@ class SessionBinding:
             "auto": "You may delegate independent work proactively within the authorized scope.",
             "confirm": "Propose tasks when useful. Each task must wait for user approval in the UI.",
         }.get(self.dispatcher.mode, "Only delegate when the user explicitly requests collaboration.")
-        return self._guide.replace("$POLICY", policy)
+        return self._guide.replace("$POLICY", policy).replace("$DECISIONS", decision_guide(self.dispatcher))
 
     def matches(self, manager, sid, cwd):
         parent = self.dispatcher.parent
@@ -48,8 +50,36 @@ class SessionBinding:
         overrides["shell_environment_policy.set.VIBEONE_AGENT_TOKEN"] = self._token
 
 
+def get_binding(manager, sid=None):
+    bindings = getattr(manager, "_delegation_bindings", None)
+    if isinstance(bindings, dict):
+        if sid is not None:
+            found = bindings.get(sid)
+            if isinstance(found, SessionBinding):
+                return found
+    legacy = getattr(manager, "_delegation_binding", None)
+    if isinstance(legacy, SessionBinding):
+        if sid is None or legacy.dispatcher.parent["session_id"] == sid:
+            return legacy
+    return None
+
+
+def register_binding(manager, binding):
+    bindings = getattr(manager, "_delegation_bindings", None)
+    if not isinstance(bindings, dict):
+        bindings = {}
+        manager._delegation_bindings = bindings
+    bindings[binding.dispatcher.parent["session_id"]] = binding
+
+
+def unregister_binding(manager, sid):
+    bindings = getattr(manager, "_delegation_bindings", None)
+    if isinstance(bindings, dict):
+        bindings.pop(sid, None)
+
+
 def prepare_resume(manager, params):
-    binding = getattr(manager, "_delegation_binding", None)
+    binding = get_binding(manager, params["threadId"])
     if isinstance(binding, SessionBinding) and binding.matches(manager, params["threadId"], params["cwd"]):
         binding.configure(params)
         return binding
@@ -57,7 +87,7 @@ def prepare_resume(manager, params):
 
 
 def attach_skill(manager, params):
-    binding = getattr(manager, "_delegation_binding", None)
+    binding = get_binding(manager, params["threadId"])
     if (isinstance(binding, SessionBinding) and binding.ready
             and binding.matches(manager, params["threadId"], params["cwd"])):
         params.setdefault("additionalContext", {})["vibeone-agent"] = {

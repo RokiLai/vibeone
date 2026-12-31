@@ -36,6 +36,14 @@ def overlaps(left, right):
 class Job:
     profile: str
     roots: set
+    parent: str = ""
+    workdir: str = ""
+    context: str = ""
+    model: str = ""
+    device_id: str = "local"
+    remote: dict = None
+    workspace_id: str = ""
+    access: str = "write"
     stop: asyncio.Event = field(default_factory=asyncio.Event)
     worker: asyncio.Task = None
     active: bool = False
@@ -55,14 +63,21 @@ class Schedule:
     def busy(self, profile):
         return any(j.profile == profile for j in self.jobs.values())
 
+    @staticmethod
+    def absolute(job):
+        prefix = tuple(unicodedata.normalize("NFC", p).casefold() for p in Path(job.workdir).parts)
+        return {prefix + root for root in job.roots}
+
     def eligible(self, job):
         if sum(j.active for j in self.jobs.values()) >= self.limit:
+            return False
+        if any(j.active and j.profile == job.profile for j in self.jobs.values()):
             return False
         # A later disjoint task can pass a queued one, but never a conflicting writer.
         for other in self.jobs.values():
             if other is job:
                 break
-            if overlaps(other.roots, job.roots):
+            if other.device_id == job.device_id and overlaps(self.absolute(other), self.absolute(job)):
                 return False
         return True
 

@@ -3,11 +3,43 @@
     // =========================================================================
     const VibeRelayMuse = (() => {
       const TOKEN_KEY = 'vibeone_relay_muse_tok_v1';
-      let cachedEnabled = null;
+      let accountPath = '';
+      const accountPage = () => typeof document !== 'undefined' && document.body?.dataset.vibeoneRelay === '1';
+      const unavailable = () => ({authenticated: false, enabled: false});
+
+      async function accountStatus() {
+        if (!accountPage()) return unavailable();
+        const res = await window.fetch('/relay/muse/account/status', {credentials: 'same-origin', cache: 'no-store'});
+        if (!res.ok) throw Object.assign(new Error('Muse status unavailable'), {code: res.status === 401 ? 'unauthorized' : 'unavailable'});
+        const data = await res.json();
+        if (!data.authenticated || !/^[a-f0-9]{64}$/.test(data.context)) throw new Error('Invalid account status');
+        const next = '/relay/muse/account/' + data.context;
+        if (accountPath && accountPath !== next) throw new Error('Account session changed');
+        accountPath = next;
+        return data;
+      }
+
+      async function changeSettings(action) {
+        if (!accountPage() || !accountPath || !['key/rotate', 'disable'].includes(action)) {
+          throw new Error('Account session required');
+        }
+        const res = await window.fetch(accountPath + '/' + action, {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+          headers: {'Content-Type':'application/json'}, body: '{}',
+        });
+        if (!res.ok) throw new Error('Account operation failed');
+        return res.json();
+      }
+
+      function useAccount(status) {
+        accountPath = '/relay/muse/account/' + status.context;
+        VibeTransport.useAccountMuse();
+      }
+
       let statusPromise = null;
-      let mintPromise = null;
 
       function getRelayBase() {
+        if (accountPage()) return location.origin;
         if (typeof VibeTransport !== 'undefined') {
           const cfg = VibeTransport.getConfig();
           if (cfg && cfg.relayUrl) return cfg.relayUrl.replace(/\/+$/, '');
@@ -23,6 +55,7 @@
       }
 
       function loadToken() {
+        if (typeof document !== 'undefined') return '';
         try {
           if (typeof window !== 'undefined' && window.localStorage) {
             return String(window.localStorage.getItem(TOKEN_KEY) || '').trim();
@@ -32,9 +65,9 @@
       }
 
       function saveToken(tok) {
+        if (typeof document !== 'undefined') return;
         const clean = String(tok || '').trim();
         if (!clean) return;
-        cachedEnabled = null;
         try {
           if (typeof window !== 'undefined' && window.localStorage) {
             window.localStorage.setItem(TOKEN_KEY, clean);
@@ -59,6 +92,7 @@
       }
 
       function isRelayMode() {
+        if (typeof document !== 'undefined') return accountPage();
         return typeof VibeTransport !== 'undefined' && VibeTransport.getMode() === 'relay';
       }
 
@@ -73,63 +107,13 @@
       }
 
       function isActive() {
+        if (accountPage()) return Boolean(accountPath) && (window.VibeAccountWorkspace?.cloud || isMuseProfileSelected());
         return isRelayMode() && isMuseProfileSelected() && Boolean(loadToken());
       }
 
-      async function ensureTokenViaHost() {
-        const existing = await restoreTokenFromIdb();
-        if (existing) return existing;
-        if (!isRelayMode()) return '';
-        if (mintPromise) return mintPromise;
-        mintPromise = (async () => {
-          try {
-            const res = await VibeTransport.apiFetch('/api/relay/muse-token', {
-              method: 'POST',
-              credentials: 'same-origin',
-            });
-            if (!res || !res.ok) return '';
-            const data = await res.json().catch(() => ({}));
-            if (data && data.ok && data.token) {
-              saveToken(data.token);
-              cachedEnabled = true;
-              if (isMuseProfileSelected() && typeof forceReconnectWs === 'function') {
-                forceReconnectWs('muse_cloud_ready');
-                if (typeof loadSidebarSessions === 'function') loadSidebarSessions(true);
-              }
-              return data.token;
-            }
-          } catch (_) {}
-          return '';
-        })().finally(() => {
-          mintPromise = null;
-        });
-        return mintPromise;
-      }
-
-      async function checkStatus(force = false) {
-        if (!isRelayMode()) return { authenticated: false, enabled: false };
-        if (!force && cachedEnabled === true && loadToken()) {
-          return { authenticated: true, enabled: true };
-        }
-        if (statusPromise) return statusPromise;
-        statusPromise = (async () => {
-          let tok = await restoreTokenFromIdb();
-          if (!tok) tok = await ensureTokenViaHost();
-          if (!tok) return { authenticated: false, enabled: false };
-          try {
-            const res = await window.fetch(`${getRelayBase()}/relay/muse/status`, {
-              headers: { Authorization: `Bearer ${tok}` },
-            });
-            if (!res.ok) return { authenticated: false, enabled: false };
-            const data = await res.json().catch(() => ({}));
-            if (data && data.enabled) cachedEnabled = true;
-            return data || { authenticated: false, enabled: false };
-          } catch (_) {
-            return { authenticated: false, enabled: false };
-          }
-        })().finally(() => {
-          statusPromise = null;
-        });
+      async function checkStatus() {
+        if (!accountPage()) return unavailable();
+        if (!statusPromise) statusPromise = accountStatus().finally(() => { statusPromise = null; });
         return statusPromise;
       }
 
@@ -152,7 +136,17 @@
         return null;
       }
 
+      function hasHostConnection() {
+        return !window.VibeAccountWorkspace?.cloud && Boolean(window.VibeAccountWorkspace?.credential);
+      }
+
       function shouldHandleFetch(rawPath) {
+        if (accountPage()) {
+          if (!isActive()) return false;
+          // A bound or paired computer still supplies the other development profiles.
+          if (hasHostConnection() && rawPath.split('?')[0] === '/api/profiles') return false;
+          return true;
+        }
         return mapHttpPath(rawPath) !== null;
       }
 
@@ -170,6 +164,19 @@
             { status: 200, headers: { 'Content-Type': 'application/json' } }
           );
         }
+        if (accountPath) {
+          if (String(rawPath).split('?')[0] === '/api/profiles') {
+            return Response.json({profiles: [], current_profile: 'muse'});
+          }
+          if (!mapped || !/^\/relay\/muse\/(sessions|upload|uploads)(?:[/?]|$)/.test(mapped)) {
+            return new Response('{}', {status: 404});
+          }
+          const url = new URL(mapped.replace('/relay/muse', accountPath), location.origin);
+          if (!url.pathname.startsWith(accountPath + '/')) throw new Error('Invalid Muse path');
+          const headers = new Headers(init.headers);
+          headers.delete('Authorization');
+          return window.fetch(url, {...init, headers, credentials: 'same-origin', cache: 'no-store'});
+        }
         const tok = loadToken();
         const headers = new Headers((init && init.headers) || undefined);
         if (tok && !headers.has('Authorization')) {
@@ -179,6 +186,7 @@
       }
 
       function shouldHandleSocket(pathOrQuery) {
+        if (accountPage()) return isActive();
         if (!isRelayMode() || !loadToken()) return false;
         const raw = String(pathOrQuery || '');
         if (raw.includes('profile=muse')) return true;
@@ -188,13 +196,20 @@
       function openSocket(pathOrQuery) {
         const tok = loadToken();
         const q = new URLSearchParams();
-        q.set('token', tok);
+        if (!accountPath) q.set('token', tok);
         const raw = String(pathOrQuery || '');
         const idx = raw.indexOf('?');
         if (idx >= 0) {
           const orig = new URLSearchParams(raw.slice(idx + 1));
           const sid = orig.get('session') || orig.get('session_id');
           if (sid) q.set('session_id', sid);
+        }
+        if (accountPath) {
+          const socket = createTransportWebSocket(`${getRelayWsBase()}${accountPath}/ws?${q}`);
+          socket.addEventListener('close', event => {
+            if (state.ws === socket && event.code === 4401) window.VibeAccountWorkspace.leave();
+          });
+          return socket;
         }
         return createTransportWebSocket(`${getRelayWsBase()}/relay/muse/ws?${q.toString()}`);
       }
@@ -203,36 +218,21 @@
         const s = String(path || '');
         if (!s.startsWith('/relay/muse/uploads/')) return null;
         const tok = loadToken();
+        if (!isRelayMode()) return null;
+        if (accountPath) return location.origin + s.split('?')[0].replace('/relay/muse', accountPath);
         const sep = s.includes('?') ? '&' : '?';
         return `${getRelayBase()}${s}${tok ? `${sep}token=${encodeURIComponent(tok)}` : ''}`;
       }
 
-      function handlePasskeyLoginResult(data, relayBase) {
-        if (data && data.relay_session_token) saveToken(data.relay_session_token);
-        if (!data || !data.muse_only) return false;
-        VibeTransport.setConfig({ mode: 'relay', relayUrl: relayBase, deviceId: data.device_id || '' });
-        if (typeof state !== 'undefined') state.currentProfile = 'muse';
-        if (typeof persistCurrentView === 'function') persistCurrentView();
-        if (typeof VibeRelayUi !== 'undefined') VibeRelayUi.renderModeBadge();
-        if (typeof checkAuthAndBoot === 'function') checkAuthAndBoot();
-        return true;
-      }
-
-      function setCachedEnabled(val) {
-        cachedEnabled = Boolean(val);
-      }
-
       return {
-        getRelayBase,
+        accountStatus, useAccount, getRelayBase,
         loadToken,
         saveToken,
-        setCachedEnabled,
         restoreTokenFromIdb,
         isRelayMode,
         isActive,
-        ensureTokenViaHost,
+        changeSettings,
         checkStatus,
-        handlePasskeyLoginResult,
         shouldHandleFetch,
         fetch: fetchMuse,
         shouldHandleSocket,

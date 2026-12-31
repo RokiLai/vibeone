@@ -4,13 +4,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import WebSocket
 
 from .. import config, quota
-from ..muse_store import MuseStore
+from ..host_access import LOCAL_MUSE_DISABLED
 from ..push import WebPushManager
 from ..store import SessionStore
 from .acp import AgyACPManager
 from .binary_watch import PoolBinaryWatchMixin
 from .codex import CodexAppServerManager
-from .muse import MuseEngineManager
 
 logger = config.logger
 
@@ -22,12 +21,13 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
         workdir: str,
         store: SessionStore,
         push: Optional[WebPushManager] = None,
-        muse_store: Optional[MuseStore] = None,
+        muse_store: Optional[Any] = None,
     ):
         self.default_workdir = workdir
         self.store = store
         self.push = push
-        self.muse_store = muse_store or MuseStore(store.db_path)
+        # Local Muse is disabled: never initialise its store or engine; existing rows stay untouched.
+        self.muse_store = muse_store
         self.clients: Set[WebSocket] = set()
         self._client_visible: Dict[WebSocket, bool] = {}
         self._client_views: Dict[WebSocket, Dict[str, Optional[str]]] = {}
@@ -59,9 +59,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
             is_active_fn=lambda p=profile: self.current_profile == p,
         )
         if config.is_muse_profile(profile):
-            mgr = MuseEngineManager(self.default_workdir, self.store, muse_store=self.muse_store, **kwargs)
-            mgr._client_senders = self._client_senders
-            return mgr
+            raise ValueError(LOCAL_MUSE_DISABLED)
         cls = CodexAppServerManager if config.is_codex_profile(profile) else AgyACPManager
         mgr = cls(self.default_workdir, self.store, **kwargs)
         mgr._client_senders = self._client_senders
@@ -117,16 +115,10 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
     def __getattr__(self, name: str) -> Any:
         return getattr(self.active, name)
 
-    def get_muse_manager(self) -> MuseEngineManager:
-        mgr = self._get_or_create(config.MUSE_PROFILE_NAME)
-        return mgr  # type: ignore[return-value]
-
     @staticmethod
     def _is_warm(mgr: Optional[AgyACPManager]) -> bool:
         if mgr is None or not mgr.connected:
             return False
-        if getattr(mgr, "backend", "") == "muse":
-            return True
         return bool(mgr.proc and mgr.proc.returncode is None)
 
     def _get_profile_lock(self, profile: str) -> asyncio.Lock:

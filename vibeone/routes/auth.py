@@ -61,7 +61,9 @@ def _consume_bind_token(token: str) -> bool:
 def build_auth_router(
     require_http_auth: Callable[..., Any],
     get_store: Callable[[], Any],
+    legacy_direct_login: bool = False,
 ) -> Tuple[APIRouter, Dict[str, Any]]:
+    """Build Host auth routes; direct token/Passkey/QR login mounts only for legacy fixtures."""
     router = APIRouter()
 
     def _issue_auth_cookie(request: Request, response: Response) -> None:
@@ -106,7 +108,6 @@ def build_auth_router(
             raise HTTPException(status_code=400, detail="Passkey challenge expired or invalid")
         return challenge, entry["rp_id"], entry["origin"]
 
-    @router.post("/api/auth")
     async def login(body: AuthRequest, request: Request, response: Response):
         client_ip = auth_http._get_client_ip(request)
         auth_http._check_auth_rate_limit(client_ip)
@@ -117,12 +118,10 @@ def build_auth_router(
         _issue_auth_cookie(request, response)
         return {"ok": True}
 
-    @router.get("/api/auth/passkey/status")
     async def passkey_status():
         st = get_store()
         return {"enabled": st.count_passkeys() > 0, "count": st.count_passkeys()}
 
-    @router.post("/api/auth/passkey/login/options")
     async def passkey_login_options(request: Request):
         client_ip = auth_http._get_client_ip(request)
         auth_http._check_auth_rate_limit(client_ip)
@@ -138,7 +137,6 @@ def build_auth_router(
             "allowCredentials": [{"type": "public-key", "id": c["credential_id"]} for c in creds],
         }
 
-    @router.post("/api/auth/passkey/login/verify")
     async def passkey_login_verify(body: PasskeyLoginVerifyRequest, request: Request, response: Response):
         client_ip = auth_http._get_client_ip(request)
         auth_http._check_auth_rate_limit(client_ip)
@@ -168,7 +166,6 @@ def build_auth_router(
         _issue_auth_cookie(request, response)
         return {"ok": True}
 
-    @router.post("/api/auth/passkey/bind-qr")
     async def passkey_bind_qr(body: DirectPasskeyBindQrRequest, _token: str = Depends(require_http_auth)):
         pub = str(body.public_url or "").strip().rstrip("/")
         if not pub.startswith("https://") and not pub.startswith("http://"):
@@ -179,7 +176,6 @@ def build_auth_router(
         bind_url = f"{pub}/?direct_bind={tok}"
         return {"ok": True, "bind_token": tok, "bind_url": bind_url, "svg": render_qr_svg(bind_url)}
 
-    @router.post("/api/auth/passkey/register/options")
     async def passkey_register_options(
         request: Request,
         body: Optional[DirectPasskeyRegOptionsRequest] = Body(default=None),
@@ -221,7 +217,6 @@ def build_auth_router(
             "excludeCredentials": [{"type": "public-key", "id": c["credential_id"]} for c in creds],
         }
 
-    @router.post("/api/auth/passkey/register/verify")
     async def passkey_register_verify(
         body: PasskeyRegisterVerifyRequest,
         request: Request,
@@ -271,11 +266,9 @@ def build_auth_router(
             await sync_fn()
         return {"ok": True, "count": st.count_passkeys()}
 
-    @router.get("/api/auth/passkeys")
     async def list_passkeys_api(_token: str = Depends(require_http_auth)):
         return {"passkeys": get_store().list_passkeys()}
 
-    @router.delete("/api/auth/passkeys/{credential_id}")
     async def delete_passkey_api(credential_id: str, _token: str = Depends(require_http_auth)):
         st = get_store()
         deleted = st.delete_passkey(credential_id)
@@ -287,14 +280,12 @@ def build_auth_router(
     async def auth_check(_token: str = Depends(require_http_auth)):
         return {"ok": True}
 
-    @router.get("/api/auth/token")
     async def get_auth_token(_token: str = Depends(require_http_auth)):
         return JSONResponse(
             content={"token": config.VIBEONE_WEB_TOKEN},
             headers={"Cache-Control": "no-store"},
         )
 
-    @router.post("/api/logout")
     async def logout(request: Request, response: Response):
         cookie_token = request.cookies.get(config.AUTH_COOKIE_NAME) or request.cookies.get(config.LEGACY_AUTH_COOKIE_NAME)
         if cookie_token:
@@ -303,7 +294,6 @@ def build_auth_router(
         response.delete_cookie(config.LEGACY_AUTH_COOKIE_NAME, path="/")
         return {"ok": True}
 
-    @router.post("/api/auth/qr/session")
     async def create_direct_qr_session(
         request: Request,
         body: Optional[DirectQrCreateRequest] = Body(default=None),
@@ -324,7 +314,6 @@ def build_auth_router(
             "expires_at": int(sess.expires_at),
         }
 
-    @router.get("/api/auth/qr/session/{qr_token}")
     async def get_direct_qr_session(qr_token: str, _token: str = Depends(require_http_auth)):
         sess = _DIRECT_QR_STORE.get_session(qr_token)
         if not sess:
@@ -336,14 +325,12 @@ def build_auth_router(
             "expires_at": int(sess.expires_at),
         }
 
-    @router.post("/api/auth/qr/session/{qr_token}/approve")
     async def approve_direct_qr_session(qr_token: str, _token: str = Depends(require_http_auth)):
         sess = _DIRECT_QR_STORE.approve_session(qr_token)
         if not sess:
             raise HTTPException(status_code=404, detail="扫码登录请求已过期或已处理")
         return {"ok": True, "status": "approved"}
 
-    @router.post("/api/auth/qr/session/{qr_token}/claim")
     async def claim_direct_qr_session(
         qr_token: str,
         body: DirectQrClaimRequest,
@@ -365,7 +352,6 @@ def build_auth_router(
         _issue_auth_cookie(request, response)
         return {"ok": True, "status": "approved"}
 
-    @router.post("/api/auth/sessions/revoke-others")
     async def revoke_other_sessions_api(request: Request, _token: str = Depends(require_http_auth)):
         cookie_token = (
             request.cookies.get(config.AUTH_COOKIE_NAME)
@@ -374,6 +360,36 @@ def build_auth_router(
         st = get_store()
         revoked = st.revoke_other_auth_sessions(keep_raw_token=cookie_token)
         return {"ok": True, "revoked": revoked, "remaining": st.count_auth_sessions()}
+
+    async def passkey_status_disabled():
+        return {"enabled": False, "count": 0, "direct_login": False}
+
+    _legacy_routes = (
+        ("/api/auth/token", get_auth_token, "GET"),
+        ("/api/logout", logout, "POST"),
+        ("/api/auth/sessions/revoke-others", revoke_other_sessions_api, "POST"),
+        ("/api/auth", login, "POST"),
+        ("/api/auth/passkey/login/options", passkey_login_options, "POST"),
+        ("/api/auth/passkey/login/verify", passkey_login_verify, "POST"),
+        ("/api/auth/passkey/bind-qr", passkey_bind_qr, "POST"),
+        ("/api/auth/passkey/register/options", passkey_register_options, "POST"),
+        ("/api/auth/passkey/register/verify", passkey_register_verify, "POST"),
+        ("/api/auth/passkeys", list_passkeys_api, "GET"),
+        ("/api/auth/passkeys/{credential_id}", delete_passkey_api, "DELETE"),
+        ("/api/auth/qr/session", create_direct_qr_session, "POST"),
+        ("/api/auth/qr/session/{qr_token}", get_direct_qr_session, "GET"),
+        ("/api/auth/qr/session/{qr_token}/approve", approve_direct_qr_session, "POST"),
+        ("/api/auth/qr/session/{qr_token}/claim", claim_direct_qr_session, "POST"),
+    )
+    # Production Host: only loopback/Relay reach it, so direct login entries stay unmounted.
+    router.add_api_route(
+        "/api/auth/passkey/status",
+        passkey_status if legacy_direct_login else passkey_status_disabled,
+        methods=["GET"],
+    )
+    if legacy_direct_login:
+        for path, endpoint, method in _legacy_routes:
+            router.add_api_route(path, endpoint, methods=[method])
 
     return router, {
         "_issue_auth_cookie": _issue_auth_cookie,

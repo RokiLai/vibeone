@@ -5,19 +5,50 @@
       none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, extra: 5, max: 6,
     };
     const LEVEL_META = {
-      none: { label: 'None', desc: '关闭思考' },
-      minimal: { label: 'Minimal', desc: '极简思考' },
-      low: { label: 'Low', desc: '低 · 响应更快' },
-      medium: { label: 'Medium', desc: '中 · 均衡模式' },
-      high: { label: 'High', desc: '高 · 深度推理' },
-      xhigh: { label: 'XHigh', desc: '极高 · 最强推理' },
-      extra: { label: 'Extra', desc: '极高 · 最强推理' },
-      max: { label: 'Max', desc: '最高强度' },
+      none: { label: 'None', desc: '关闭思考', zh: '关闭', en: 'Off' },
+      minimal: { label: 'Minimal', desc: '极简思考', zh: '极简', en: 'Min' },
+      low: { label: 'Low', desc: '低 · 响应更快', zh: '低', en: 'Low' },
+      medium: { label: 'Medium', desc: '中 · 均衡模式', zh: '中', en: 'Med' },
+      high: { label: 'High', desc: '高 · 深度推理', zh: '高', en: 'High' },
+      xhigh: { label: 'XHigh', desc: '极高 · 最强推理', zh: '极高', en: 'XHigh' },
+      extra: { label: 'Extra', desc: '极高 · 最强推理', zh: '极高', en: 'XHigh' },
+      max: { label: 'Max', desc: '最高强度', zh: '最高', en: 'Max' },
     };
 
-    function getModelId(m) {
-      return m?.modelId || m?.id || '';
+    function formatShortModelName(raw) {
+      let s = String(raw || '').trim();
+      if (!s) return '';
+      s = s.replace(/\s*\(thinking\)/gi, '').replace(/\bpreview\b/gi, '').replace(/-\d{8}$/, '').trim();
+      const orch = s.match(/^orchestrator\s*\(([^()]+)\)$/i);
+      if (orch) return `Orch ${orch[1].trim()}`;
+      if (/^gemini[\s-]+/i.test(s)) return s.replace(/^gemini[\s-]+/i, '').trim();
+      if (/^claude[\s-]+/i.test(s)) return s.replace(/^claude[\s-]+/i, '').trim();
+      const gptSub = s.match(/^gpt[\s-]+([\d.]+)[\s-]+(.+)$/i);
+      if (gptSub) return `${gptSub[1]} ${gptSub[2].replace(/-/g, ' ').replace(/\bcodex\b/i, 'Codex').trim()}`;
+      if (/^gpt-/i.test(s)) return s.replace(/^gpt-/i, 'GPT-');
+      return s;
     }
+
+    function formatShortModelLevel(levelKey, rawLevel) {
+      const meta = LEVEL_META[String(levelKey || '').toLowerCase()];
+      if (!meta) return rawLevel || '';
+      return (typeof window.getVibeOneLang === 'function' && window.getVibeOneLang() === 'en') ? meta.en : meta.zh;
+    }
+
+    function syncComposerModelDisplay() {
+      const activeModelObj = (state.availableModels || []).find((m) => getModelId(m) === state.currentModel);
+      const parsedModel = activeModelObj ? parseModelEntry(activeModelObj) : null;
+      const modelLabel = getModelLabel(state.currentModel);
+      els.btnModelLabel.textContent = formatShortModelName(parsedModel?.base || modelLabel) || '选择模型';
+      if (els.btnModel) els.btnModel.title = modelLabel ? `切换模型：${modelLabel}` : '切换模型与思考档位';
+      if (els.btnModelLevel) {
+        const lvl = parsedModel?.level ? formatShortModelLevel(parsedModel.levelKey, parsedModel.level) : '';
+        els.btnModelLevel.textContent = lvl;
+        els.btnModelLevel.classList.toggle('hidden', !lvl);
+      }
+    }
+
+    function getModelId(m) { return m?.modelId || m?.id || ''; }
 
     function getModelLabel(modelId) {
       if (!modelId) return '';
@@ -203,13 +234,9 @@
 
     function syncModeSelectStyle() {
       if (!els.modeSelect) return;
-      const isFull = els.modeSelect.value === 'full-access';
-      els.modeSelect.classList.toggle('border-amber-500/45', isFull);
-      els.modeSelect.classList.toggle('bg-amber-500/10', isFull);
-      els.modeSelect.classList.toggle('text-amber-300', isFull);
-      els.modeSelect.classList.toggle('border-border/80', !isFull);
-      els.modeSelect.classList.toggle('bg-bg', !isFull);
-      els.modeSelect.classList.toggle('text-slate-300', !isFull);
+      const isFull = els.modeSelect.value === 'full-access' || els.modeSelect.value === 'bypassPermissions';
+      els.modeSelect.classList.toggle('is-full', isFull);
+      if (typeof syncComposerModeMenu === 'function') syncComposerModeMenu();
     }
 
     function applyStatus(s) {
@@ -302,9 +329,8 @@
 
       const isMuseBackend = state.currentBackend === 'muse';
       if (els.btnModel) els.btnModel.classList.toggle('hidden', isMuseBackend);
-      if (els.modeSelect) els.modeSelect.classList.toggle('hidden', isMuseBackend);
-      const modelLabel = getModelLabel(state.currentModel);
-      els.btnModelLabel.textContent = modelLabel || '选择模型';
+      if (els.composerModeWrap) els.composerModeWrap.classList.toggle('hidden', isMuseBackend);
+      syncComposerModelDisplay();
 
       if (!els.modelModal.classList.contains('hidden')) {
         renderModelList();
@@ -312,8 +338,9 @@
 
       if (Array.isArray(s.available_modes) && s.available_modes.length) {
         const prev = els.modeSelect.value;
-        els.modeSelect.innerHTML = s.available_modes
-          .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name || m.id)}</option>`)
+        const ordered = typeof sortModesByPrivilege === 'function' ? sortModesByPrivilege(s.available_modes) : s.available_modes;
+        els.modeSelect.innerHTML = ordered
+          .map((m) => `<option value="${escapeHtml(m.id)}"${m.description ? ` data-desc="${escapeHtml(m.description)}"` : ''}>${escapeHtml(m.name || m.id)}</option>`)
           .join('');
         els.modeSelect.value = s.current_mode || prev || 'auto';
       }

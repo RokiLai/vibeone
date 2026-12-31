@@ -4,12 +4,14 @@
     const _collab = {
       data: null,
       draftMode: 'off',
+      draftStrategy: 'balanced',
       draftAgents: new Set(),
       modalOpen: false,
-      barCollapsed: false,
       saving: false,
       loading: false,
+      activeTab: '',
       openReworkTid: '',
+      groupOpenState: new Map(),
       lastKey: '',
       pollTimer: null,
       collapseRaf: null,
@@ -33,10 +35,13 @@
 
     function _syncDraftFromData(data) {
       _collab.draftMode = data?.mode || 'off';
+      _collab.draftStrategy = Object.prototype.hasOwnProperty.call(COLLAB_STRATEGY_HINTS, data?.strategy)
+        ? data.strategy : 'balanced';
       _collab.draftAgents = new Set(Array.isArray(data?.agents) ? data.agents : []);
       if (_collab.draftMode === 'off' && !_collab.draftAgents.size && Array.isArray(data?.choices)) {
-        data.choices.forEach((c) => { if (c && c.name) _collab.draftAgents.add(c.name); });
+        data.choices.forEach((c) => { if (c && c.name && !c.device_id) _collab.draftAgents.add(c.name); });
       }
+      if (typeof collabMembers !== 'undefined') collabMembers.sync(data, Boolean(_collab.compact));
     }
 
     function renderCollabModal() {
@@ -69,9 +74,12 @@
         }
       }
 
-      const cfgSection = document.getElementById('collab-config-section');
-      const locked = Boolean(!data || data.fixed || data.child || data.other);
-      if (cfgSection) cfgSection.classList.toggle('hidden', Boolean(data?.child));
+      const isChild = Boolean(data?.child);
+      const locked = Boolean(!data || data.fixed || isChild || data.other);
+      const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
+      if (isChild || collabLinks.detail()) _collab.activeTab = 'tasks';
+      else if (!_collab.activeTab) _collab.activeTab = tasks.length > 0 ? 'tasks' : 'settings';
+      renderCollabModalTabs(_collab.activeTab, tasks.length, isChild);
 
       document.querySelectorAll('.collab-mode-btn').forEach((btn) => {
         const m = btn.getAttribute('data-collab-mode');
@@ -82,37 +90,17 @@
         btn.classList.toggle('opacity-50', locked);
       });
 
+      renderCollabStrategy(_collab.draftMode, _collab.draftStrategy, locked || _collab.saving);
       const agentsWrap = document.getElementById('collab-agents-wrap');
       if (agentsWrap) agentsWrap.classList.toggle('hidden', _collab.draftMode === 'off');
 
       const agentList = document.getElementById('collab-agent-list');
       if (agentList) {
         const choices = Array.isArray(data?.choices) ? data.choices : [];
-        if (!choices.length) {
-          agentList.innerHTML = '<div class="text-xs text-slate-400 px-3 py-2 rounded-xl border border-border/60 bg-bg/80">暂无其他已登录账号可供协作，请先在「设置 → 账号池」中登录。</div>';
-        } else {
-          agentList.innerHTML = choices
-            .map((c) => {
-              const checked = _collab.draftAgents.has(c.name);
-              const badge = c.engine === 'codex'
-                ? '<span class="px-1.5 py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[10px] border border-emerald-500/30 shrink-0">Codex</span>'
-                : '<span class="px-1.5 py-[1px] rounded bg-blue-500/20 text-blue-300 text-[10px] border border-blue-500/30 shrink-0">Agy</span>';
-              const busy = c.busy
-                ? '<span class="text-[10px] text-amber-300 shrink-0">忙碌</span>'
-                : '<span class="text-[10px] text-emerald-300 shrink-0">空闲</span>';
-              const display = typeof profileDisplayName === 'function' ? profileDisplayName(c.name) : c.name;
-              return (
-                `<label class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer select-none transition ${checked ? 'border-blue-500/50 bg-blue-600/15' : 'border-border/70 bg-bg/80 hover:bg-card'}">` +
-                '<span class="flex items-center gap-2 min-w-0">' +
-                `<input type="checkbox" data-collab-agent="${escapeHtml(c.name)}" ${checked ? 'checked' : ''} ${locked ? 'disabled' : ''} class="w-4 h-4 rounded border-border bg-bg" />` +
-                badge +
-                `<span class="text-xs font-medium text-slate-100 truncate">${escapeHtml(display)}</span>` +
-                '</span>' +
-                busy +
-                '</label>'
-              );
-            })
-            .join('');
+        if (typeof collabMembers !== 'undefined') {
+          collabMembers.renderList(agentList, choices, _collab.draftAgents, locked || _collab.saving);
+        } else if (typeof renderCollabAgentListFallback === 'function') {
+          renderCollabAgentListFallback(agentList, choices, _collab.draftAgents, locked || _collab.saving);
         }
       }
 
@@ -122,7 +110,6 @@
         saveBtn.textContent = _collab.saving ? '保存中...' : '保存协作设置';
       }
 
-      const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
       const countEl = document.getElementById('collab-task-count');
       if (countEl) countEl.textContent = tasks.length ? String(tasks.length) : '';
       const taskList = document.getElementById('collab-task-list');
@@ -130,9 +117,9 @@
         if (!tasks.length) {
           taskList.innerHTML = '<div class="text-xs text-slate-500 text-center py-4">暂无委派任务</div>';
         } else {
-          taskList.innerHTML = tasks
-            .map((t) => renderCollabTaskCard(t, Boolean(data?.owner), _collab.openReworkTid))
-            .join('');
+          taskList.innerHTML = renderCollabSummaryBar(tasks) + renderCollabGroupedTasks(
+            tasks, Boolean(data?.owner), _collab.openReworkTid, _collab.groupOpenState, collabLinks.detail());
+          collabLinks.focusDetail(taskList);
         }
       }
     }
@@ -141,7 +128,7 @@
       ensureCollabMounts();
       const visible = _collabSupported();
       renderCollabToolbarButton(_collab.data, visible);
-      renderCollabBar(visible ? _collab.data : null, _collab.barCollapsed);
+      collabLinks.render(visible ? _collab.data : null);
       if (_collab.modalOpen) renderCollabModal();
     }
 
@@ -152,10 +139,10 @@
       }
       if (!_collabSupported() || document.visibilityState === 'hidden') return;
       const tasks = Array.isArray(_collab.data?.tasks) ? _collab.data.tasks : [];
-      const hasActive = tasks.some(collabIsActiveTask);
+      const hasActive = tasks.some(collabIsActiveTask) || collabLinks.live();
       const isEnabled = Boolean(_collab.data?.owner && _collab.data?.mode && _collab.data.mode !== 'off');
-      if (!_collab.modalOpen && !hasActive && !isEnabled) return;
-      const delay = hasActive ? 2500 : _collab.modalOpen ? 4000 : 6000;
+      if (!_collab.modalOpen && !hasActive && !isEnabled && !_collab.data?.child) return;
+      const delay = hasActive ? 2500 : _collab.modalOpen ? 4000 : isEnabled ? 6000 : 15000;
       _collab.pollTimer = setTimeout(() => {
         _collab.pollTimer = null;
         fetchCollabStatus({ compact: !_collab.modalOpen, keepDraft: true });
@@ -168,7 +155,10 @@
         renderCollabAll();
         return;
       }
-      if (_collab.loading) return;
+      if (_collab.loading) {
+        _collab.refreshPending = true;
+        return;
+      }
       const reqKey = _collabSessionKey();
       _collab.loading = true;
       try {
@@ -190,7 +180,8 @@
           return;
         }
         const data = await res.json().catch(() => null);
-        if (!res.ok || !data) return;
+        if (!res.ok || !data || reqKey !== _collabSessionKey()) return;
+        _collab.compact = compact;
         _collab.data = data;
         if (!keepDraft) _syncDraftFromData(data);
         renderCollabAll();
@@ -198,7 +189,10 @@
         // Ignore transient network errors during background polling
       } finally {
         _collab.loading = false;
-        _scheduleCollabPoll();
+        if (_collab.refreshPending) {
+          _collab.refreshPending = false;
+          fetchCollabStatus({ compact: !_collab.modalOpen, keepDraft: false });
+        } else _scheduleCollabPoll();
       }
     }
 
@@ -210,19 +204,25 @@
         _setCollabError(COLLAB_ERROR_MAP.accounts);
         return;
       }
+      const reqKey = _collabSessionKey();
       _collab.saving = true;
       renderCollabModal();
       try {
+        const payload = {
+          profile: state.currentProfile,
+          session_id: state.currentSessionId,
+          mode: _collab.draftMode,
+          strategy: _collab.draftStrategy,
+          agents,
+        };
+        if (typeof collabMembers !== 'undefined') {
+          payload.members = collabMembers.buildPayload(agents);
+        }
         const res = await apiFetch('/api/collaboration/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({
-            profile: state.currentProfile,
-            session_id: state.currentSessionId,
-            mode: _collab.draftMode,
-            agents,
-          }),
+          body: JSON.stringify(payload),
         });
         if (res.status === 401) {
           closeCollabModal();
@@ -234,6 +234,8 @@
           _setCollabError(collabFormatError(data.detail));
           return;
         }
+        if (reqKey !== _collabSessionKey()) return;
+        _collab.compact = false;
         _collab.data = data;
         _syncDraftFromData(data);
         renderCollabAll();
@@ -300,7 +302,10 @@
     async function openCollabModal() {
       const modal = document.getElementById('collab-modal');
       if (!modal || !_collabSupported()) return;
+      const peers = document.getElementById('collab-peers');
+      if (peers) peers.replaceChildren();
       _collab.modalOpen = true;
+      _collab.activeTab = '';
       _collab.openReworkTid = '';
       _setCollabError('');
       modal.classList.remove('hidden');
@@ -312,6 +317,7 @@
       const modal = document.getElementById('collab-modal');
       if (modal) modal.classList.add('hidden');
       _collab.modalOpen = false;
+      collabLinks.clearDetail();
       _collab.openReworkTid = '';
       _scheduleCollabPoll();
     }
@@ -342,8 +348,12 @@
       const key = _collabSessionKey();
       if (key === _collab.lastKey) return;
       _collab.lastKey = key;
+      document.querySelector?.('dialog.collab-preview')?.close();
+      if (_collab.modalOpen) closeCollabModal();
       _collab.data = null;
       _collab.openReworkTid = '';
+      _collab.groupOpenState = new Map();
+      if (typeof collabMembers !== 'undefined') collabMembers.resetState();
       renderCollabAll();
       if (_collabSupported()) {
         fetchCollabStatus({ compact: !_collab.modalOpen, keepDraft: false });
@@ -352,6 +362,10 @@
 
     function initCollaborationUi() {
       ensureCollabMounts();
+      collabLinks.init();
+      if (typeof collabMembers !== 'undefined') {
+        collabMembers.init({ clearError: _setCollabError, rerender: renderCollabModal });
+      }
 
       document.addEventListener('click', (e) => {
         const target = e.target;
@@ -377,6 +391,12 @@
           _jumpToParentSession();
           return;
         }
+        const tabBtn = target.closest('[data-collab-tab]');
+        if (tabBtn) {
+          _collab.activeTab = tabBtn.getAttribute('data-collab-tab') || 'tasks';
+          renderCollabModal();
+          return;
+        }
         const modeBtn = target.closest('.collab-mode-btn');
         if (modeBtn && !modeBtn.disabled) {
           _collab.draftMode = modeBtn.getAttribute('data-collab-mode') || 'off';
@@ -384,23 +404,7 @@
           renderCollabModal();
           return;
         }
-        const barToggle = target.closest('[data-collab-bar-toggle="1"]');
-        if (barToggle) {
-          _collab.barCollapsed = !_collab.barCollapsed;
-          renderCollabBar(_collab.data, _collab.barCollapsed);
-          return;
-        }
-        const openChild = target.closest('[data-collab-open-child]');
-        if (openChild) {
-          const sid = openChild.getAttribute('data-collab-open-child') || '';
-          const agent = openChild.getAttribute('data-agent') || '';
-          const title = openChild.getAttribute('data-title') || '';
-          closeCollabModal();
-          if (typeof navigateToProfileSession === 'function') {
-            navigateToProfileSession(agent, sid, { title });
-          }
-          return;
-        }
+        if (collabLinks.handle(target)) return;
         const actBtn = target.closest('[data-collab-act]');
         if (actBtn) {
           runCollabTaskAction(actBtn.getAttribute('data-tid') || '', actBtn.getAttribute('data-collab-act') || '');
@@ -418,10 +422,26 @@
           const tid = rwSubmit.getAttribute('data-collab-rework-submit') || '';
           const input = document.querySelector(`[data-collab-rework-input="${CSS.escape(tid)}"]`);
           runCollabTaskAction(tid, 'revise', input ? input.value : '');
+          return;
         }
+        if (target.closest('button, textarea, input, a')) return;
       });
 
+      document.addEventListener('toggle', (e) => {
+        const el = e.target;
+        if (!el.matches || !el.matches('details.collab-group-card')) return;
+        if (String(el.open) === el.dataset.renderOpen) return;
+        el.dataset.renderOpen = String(el.open);
+        _collab.groupOpenState.set(el.dataset.collabGroupKey, el.open);
+      }, true);
+
       document.addEventListener('change', (e) => {
+        if (e.target?.id === 'collab-strategy' && !e.target.disabled) {
+          _collab.draftStrategy = e.target.value;
+          _setCollabError('');
+          renderCollabModal();
+          return;
+        }
         const cb = e.target && e.target.closest ? e.target.closest('[data-collab-agent]') : null;
         if (!cb) return;
         const name = cb.getAttribute('data-collab-agent') || '';

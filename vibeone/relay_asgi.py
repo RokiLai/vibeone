@@ -5,6 +5,7 @@ from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 from urllib.parse import urlsplit
 
 from . import config
+from .host_access import mark_relay_scope
 
 logger = config.logger
 
@@ -16,8 +17,9 @@ async def invoke_asgi_http(
     headers: Optional[Dict[str, str]] = None,
     body: bytes = b"",
     auth_token: str = "",
+    relay_internal: bool = False,
 ) -> Tuple[int, Dict[str, str], bytes]:
-    """Invoke a local ASGI HTTP route in-memory without an extra loopback HTTP client."""
+    """Invoke a local ASGI HTTP route in-memory; `relay_internal` tags encrypted Relay RPC."""
     split = urlsplit(path or "/")
     raw_path = split.path or "/"
     query_bytes = (split.query or "").encode("latin-1")
@@ -53,6 +55,8 @@ async def invoke_asgi_http(
         "client": ("127.0.0.1", 0),
         "server": ("127.0.0.1", 8765),
     }
+    if relay_internal:
+        mark_relay_scope(scope)
 
     body_sent = False
     status_code = 500
@@ -147,6 +151,7 @@ class AsgiWebSocketBridge:
             "server": ("127.0.0.1", 8765),
             "subprotocols": [],
         }
+        mark_relay_scope(scope)
 
         async def receive() -> Dict[str, Any]:
             return await self._recv_q.get()

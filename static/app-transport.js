@@ -128,6 +128,9 @@
       }
 
       function loadConfig() {
+        if (typeof document !== 'undefined' && document.body?.dataset?.vibeoneRelay !== '1') {
+          return { ...DEFAULT_CONFIG };
+        }
         try {
           if (typeof window !== 'undefined' && window.localStorage) {
             const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -159,6 +162,7 @@
       }
 
       function resetConfig() {
+        if (typeof window !== 'undefined' && window.VibeAccountWorkspace?.credential) return getConfig();
         config = { ...DEFAULT_CONFIG };
         try {
           if (typeof window !== 'undefined' && window.localStorage) {
@@ -388,6 +392,12 @@
       return {
         getMode,
         getConfig,
+        useAccountMuse() {
+          config = { ...DEFAULT_CONFIG, mode: 'relay', relayUrl: location.origin };
+        },
+        useAccountHost(deviceId) {
+          config = deviceId ? { ...DEFAULT_CONFIG, mode: 'relay', relayUrl: location.origin, deviceId } : loadConfig();
+        },
         setConfig,
         resetConfig,
         restoreConfigFromBackup,

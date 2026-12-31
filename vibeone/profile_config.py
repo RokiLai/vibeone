@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .agy_credentials import read_file_auth, unified_path
+from .host_access import LOCAL_MUSE_DISABLED
 from .mcp_sync import sync_shared_agy_mcp_config, sync_shared_codex_mcp_config
 
 
@@ -92,9 +93,8 @@ def is_muse_profile(profile: Optional[str]) -> bool:
 
 
 def is_muse_enabled() -> bool:
-    from .muse_store import is_muse_configured
-
-    return is_muse_configured(_cfg().DB_PATH)
+    """Local Muse is disabled on the Host (Muse is Relay-only); stored Muse data is kept as-is."""
+    return False
 
 
 def _unwrap_native_codex_binary(bin_path: str) -> str:
@@ -253,7 +253,7 @@ def _read_codex_auth_hint(profile: Optional[str] = None) -> Tuple[bool, Optional
 def resolve_profile_home(profile: str) -> Path:
     cfg = _cfg()
     if cfg.is_muse_profile(profile):
-        return Path(cfg.ensure_general_workdir())
+        raise ValueError(LOCAL_MUSE_DISABLED)
     if cfg.is_codex_profile(profile):
         return cfg.REAL_HOME
     if profile == "default":
@@ -432,17 +432,6 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "logged_in": c_logged,
                 "is_current": entry.name == current_profile,
                 "deletable": True,
-            }
-        )
-    if cfg.is_muse_enabled() or current_profile == cfg.MUSE_PROFILE_NAME:
-        profiles.append(
-            {
-                "name": cfg.MUSE_PROFILE_NAME,
-                "backend": "muse",
-                "email": "Muse",
-                "logged_in": True,
-                "is_current": current_profile == cfg.MUSE_PROFILE_NAME,
-                "deletable": False,
             }
         )
     return profiles

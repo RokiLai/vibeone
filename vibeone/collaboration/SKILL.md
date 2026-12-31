@@ -4,6 +4,7 @@ description: Use local VibeOne HTTP delegation when the user requests help from 
 ---
 
 $POLICY Follow project and approval rules.
+$DECISIONS
 Use the shell environment of this thread. Never print or persist the token, include it in task
 text, or send it outside the provided loopback URL. Never pass parent history or secrets.
 If either variable is missing, the sandbox denies access, or authentication fails, stop and report it.
@@ -18,7 +19,10 @@ printf 'Authorization: Bearer %s\n' "$VIBEONE_AGENT_TOKEN" | curl -q -sS --nopro
 Use the same header pattern for every call. Check delegation_enabled. GET /v1/agents/agy?usage=true
 returns quota windows for profile agy. Use the requested account. Never silently substitute another.
 POST /v1/tasks with Content-Type: application/json and Idempotency-Key: <unique-stable-key>.
-Example body: {"agent":"local/agy","title":"Review","instruction":"Review the parser without edits","allowed_paths":[],"acceptance_criteria":["Report findings"]}.
+Example body: {"agent":"local/agy","title":"Review","instruction":"Review the parser without edits","allowed_paths":[],"acceptance_criteria":["Report findings"],"model":"<model-id>","project":"<optional-project>","group_id":"<optional-stage-id>","group_title":"<concise-group-name>"}.
+Always generate a concise group_title (and optional group_id/project, e.g. P1C) on every task; reuse the same group for related tasks in one batch or stage.
+Each agent from GET /v1/agents may include models (including reasoning effort variants) and default_model;
+The task's model selection does not change the account's default.
 Only pass user-authorized relative paths. Empty paths request read-only analysis. These are instructions,
 not a sandbox. Reuse the same key and body on transport retries. Use up to two distinct accounts in parallel
 for independent work. Overlapping write paths queue. For a busy profile (409), wait for its job.
