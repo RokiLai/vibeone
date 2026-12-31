@@ -13,6 +13,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -78,6 +79,8 @@ def configure(upgrade):
         if upgrade:
             sys.exit("Missing .env. Run ./install.sh first.")
         template = Path(".env.example").read_text(encoding="utf-8")
+        if not re.search(r"(?m)^(VIBEONE|AGY)_WEB_TOKEN=", template):
+            template += "\nVIBEONE_WEB_TOKEN=" + placeholder + "\n"
         with env.open("x", encoding="utf-8") as out:
             out.write(template.replace(placeholder, secrets.token_urlsafe(32)))
     values = dict(os.environ)
@@ -112,26 +115,145 @@ def running():
     return None
 
 
-def stop(pid):
-    os.kill(pid, signal.SIGTERM)
+def query(*args):
+    result = sp.run(args, stdout=sp.PIPE, stderr=sp.DEVNULL, text=True, timeout=10)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def listeners(port):
+    if sys.platform == "darwin":
+        data = query("lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp")
+        return {int(line[1:]) for line in data.splitlines() if line.startswith("p")}
+    # Linux: match LISTEN socket inodes without requiring lsof or ss.
+    sockets = set()
+    for table in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
+        if table.exists():
+            for line in table.read_text().splitlines()[1:]:
+                fields = line.split()
+                if fields[3] == "0A" and int(fields[1].split(":")[1], 16) == port:
+                    sockets.add("socket:[" + fields[9] + "]")
+    if not sockets:
+        return set()
+    owners = set()
+    for directory in Path("/proc").glob("[0-9]*/fd"):
+        try:
+            for fd in directory.iterdir():
+                try:
+                    if os.readlink(fd) in sockets:
+                        owners.add(int(directory.parent.name))
+                        break
+                except OSError:
+                    continue
+        except OSError:
+            continue
+    return owners
+
+
+def manager(pid):
+    if sys.platform == "darwin":
+        jobs = sp.check_output(["launchctl", "list"], text=True)
+        for line in jobs.splitlines():
+            fields = line.split(None, 2)
+            if len(fields) != 3 or fields[0] != str(pid):
+                continue
+            domain = f"gui/{os.getuid()}"
+            target = domain + "/" + fields[2]
+            info = query("launchctl", "print", target)
+            path = re.search(r"(?m)^\s*path = (.+)$", info)
+            if (not path or not Path(path[1]).is_file()
+                    or not re.search(rf"(?m)^\s*pid = {pid}$", info)):
+                sys.exit("Cannot verify LaunchAgent configuration.")
+            return (["launchctl", "bootout", target],
+                    ["launchctl", "bootstrap", domain, path[1]])
+    elif sys.platform.startswith("linux"):
+        groups = Path(f"/proc/{pid}/cgroup").read_text()
+        for group in groups.splitlines():
+            units = [part for part in group.split("/") if part.endswith(".service")]
+            if not units or re.fullmatch(r"user@\d+\.service", units[-1]):
+                continue
+            unit = units[-1]
+            ctl = ["systemctl"]
+            if f"/user@{os.getuid()}.service/" in group:
+                ctl.append("--user")
+            if query(*ctl, "show", "--property=MainPID", "--value", "--", unit) != str(pid):
+                sys.exit("Cannot verify systemd MainPID.")
+            return (ctl + ["stop", "--", unit], ctl + ["start", "--", unit])
+    return None
+
+
+def available(host, port):
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        probe.bind((host, port))
+
+
+def detect(host, port):
+    try:
+        available(host, port)
+        return None
+    except OSError as error:
+        owners = listeners(port)
+        if len(owners) != 1:
+            raise
+        pid = owners.pop()
+        fingerprint = identity(pid)
+        if sys.platform == "darwin":
+            cwd = query("lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn").splitlines()
+            directory = next((line[1:] for line in cwd if line.startswith("n")), "")
+        else:
+            directory = os.readlink(f"/proc/{pid}/cwd")
+        command = query("ps", "-ww", "-p", str(pid), "-o", "command=")
+        expected = (f" -m uvicorn server:app --host {host} --port {port}"
+                    " --ws-ping-interval 25 --ws-ping-timeout 25")
+        if (pid <= 1 or not fingerprint or not directory or Path(directory).resolve() != Path.cwd()
+                or not command.endswith(expected)
+                or query("ps", "-p", str(pid), "-o", "uid=") != str(os.getuid())):
+            sys.exit(f"{error}. Cannot verify VibeOne ownership. No process stopped.")
+        control = manager(pid)
+        if not control:
+            parent = query("ps", "-p", str(pid), "-o", "ppid=")
+            shell = query("ps", "-p", parent, "-o", "comm=")
+            if Path(shell).name.lstrip("-") not in ("bash", "zsh", "sh", "fish", "dash"):
+                sys.exit("Unknown supervisor. Stop the service manually before upgrading.")
+        return pid, fingerprint, control
+
+
+def stop(pid, control, host, port):
+    if control:
+        sp.check_call(control[0])
+    else:
+        os.kill(pid, signal.SIGTERM)
+    wait_stopped(pid, host, port)
+    if not control:
+        state.unlink(missing_ok=True)
+
+
+def wait_stopped(pid, host, port):
     for _ in range(150):
-        if running() != pid:
-            state.unlink(missing_ok=True)
-            return
+        try:
+            available(host, port)
+            if not pid or not identity(pid):
+                return
+        except OSError:
+            pass
         time.sleep(0.1)
     sys.exit("Service still running. Aborting upgrade.")
 
 
-def start(host, port):
+def start(host, port, control=None):
     address = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
     url = f"http://{'[' + address + ']' if ':' in address else address}:{port}"
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with log.open("ab") as output:
-        proc = sp.Popen(["bash", "./start.sh"], start_new_session=True,
-                        stdin=sp.DEVNULL, stdout=output, stderr=sp.STDOUT)
+    proc = None
+    if control:
+        sp.check_call(control[1])
+    else:
+        with log.open("ab") as output:
+            proc = sp.Popen(["bash", "./start.sh"], start_new_session=True,
+                            stdin=sp.DEVNULL, stdout=output, stderr=sp.STDOUT)
     try:
         for _ in range(200):
-            if proc.poll() is not None:
+            if proc and proc.poll() is not None:
                 break
             time.sleep(0.1)
             try:
@@ -140,15 +262,25 @@ def start(host, port):
                         continue
             except (OSError, ValueError):
                 continue
+            if control:
+                owners = listeners(port)
+                if len(owners) == 1 and manager(owners.pop()) == control:
+                    print(f"VibeOne: {url} ({control[0][-1]})")
+                    return
+                continue
             fingerprint = identity(proc.pid)
             if fingerprint and proc.poll() is None:
                 state.write_text(json.dumps(dict(pid=proc.pid, identity=fingerprint)))
                 print(f"VibeOne: {url} (PID {proc.pid}). Login token: see .env. Log: {log}")
                 return
             break
-        raise RuntimeError(f"Startup failed. Check {log}")
+        detail = control[0][-1] if control else log
+        raise RuntimeError(f"Startup failed. Check {detail}")
     except BaseException:
-        if proc.poll() is None:
+        if control:
+            sp.check_call(control[0])
+            wait_stopped(None, host, port)
+        elif proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=10)
@@ -176,16 +308,21 @@ def main():
     host, port = configure(args.upgrade)
     if not 1 <= port <= 65535:
         sys.exit("Invalid port")
+    external = None
+    control = None
     if not pid:
-        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            probe.bind((host, port))
+        if args.upgrade and not args.no_start:
+            external = detect(host, port)
+            if external:
+                pid, _, control = external
+        else:
+            available(host, port)
     if args.upgrade:
         old, new = revision()
     if not args.upgrade and (venv / "bin/python").exists():
         sp.check_call([str(venv / "bin/python"), "-m", "pip", "install", "-r", "requirements.txt"])
         if not args.no_start:
-            start(host, port)
+            start(host, port, control)
         return
 
     # Keep the new environment at a stable path so pip entry points remain valid.
@@ -206,9 +343,10 @@ def main():
             if git("rev-parse", "HEAD") != old or dirty():
                 sys.exit("Checkout changed during preparation.")
             if pid:
-                if running() != pid:
+                current = detect(host, port) if external else running()
+                if current != (external or pid):
                     sys.exit("Managed process changed during upgrade.")
-                stop(pid)
+                stop(pid, control, host, port)
                 stopped = True
             git("merge", "--ff-only", "--no-overwrite-ignore", new)
             updated = True
@@ -217,7 +355,7 @@ def main():
         venv.symlink_to(candidate)
         switched = True
         if not args.no_start:
-            start(host, port)
+            start(host, port, control)
     except BaseException:
         if switched:
             venv.unlink()
@@ -228,7 +366,7 @@ def main():
             git("reset", "--keep", old)
             print("Restored previous revision and environment.", file=sys.stderr)
         if stopped:
-            start(host, port)
+            start(host, port, control)
         raise
     print("Upgrade successful." if args.upgrade else "Installation successful.")
     if backup.is_symlink():
@@ -243,6 +381,6 @@ def main():
 
 try:
     main()
-except (OSError, RuntimeError, ValueError, sp.CalledProcessError) as error:
+except (OSError, RuntimeError, ValueError, sp.SubprocessError) as error:
     sys.exit(f"VibeOne: {error}")
 PY

@@ -49,7 +49,8 @@ cd ~/Projects/vibeone
 
 - Upgrades require a clean checkout and fast-forward to the current branch’s upstream. The installer prepares dependencies before restarting the service it manages. If startup fails its health check, it restores the previous code and environment and attempts to restart the old service.
 - The scripts preserve `.env`, the database and uploads. Rollback does not undo database migrations. Back up important data first. Keep the managed virtual environment in `.cache/venv-*` intact.
-- For LaunchAgent, systemd or manual deployments, stop the service first, run `./install.sh --no-start` or `./upgrade.sh --no-start`, then start it as usual. This skips startup health checks. The installer does not configure startup at boot.
+- Run the upgrade as the service user. For this checkout’s standard `start.sh` command, the script detects macOS GUI LaunchAgents and Linux systemd units (user or system) by listening PID. It stops and restarts the same job. You need permission to control that job. No boot registration is added.
+- A directly shell-launched `./start.sh` restarts in the background with the current environment and `.env`. For custom commands, unknown supervisors or temporary environment overrides, stop the service yourself, run `./upgrade.sh --no-start`, then restart it as usual. This mode skips health checks. Use `./install.sh --no-start` for an offline install.
 
 ### Manual install and launch
 
