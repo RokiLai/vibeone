@@ -394,6 +394,7 @@
         const tabBtn = target.closest('[data-collab-tab]');
         if (tabBtn) {
           _collab.activeTab = tabBtn.getAttribute('data-collab-tab') || 'tasks';
+          if (_collab.activeTab === 'settings') collabLinks.clearDetail();
           renderCollabModal();
           return;
         }

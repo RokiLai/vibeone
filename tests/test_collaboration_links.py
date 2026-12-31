@@ -80,6 +80,20 @@ window.addEventListener('load',async()=>{
   $('#collab-live-bar').click();
   await wait();
   check($('.cl-focused')?.dataset.linkDetail==='1','details');
+  const settingsTab = $('[data-collab-tab="settings"]');
+  const settingsVisible = () => settingsTab.getAttribute('aria-selected') === 'true'
+    && !$('#collab-config-section').classList.contains('hidden')
+    && $('#collab-tasks-section').classList.contains('hidden');
+  settingsTab.querySelector('span').click();
+  check(settingsVisible(), 'live bar settings click');
+  await fetchCollabStatus({compact:false, keepDraft:true});
+  check(settingsVisible(), 'settings after poll');
+  $('[data-collab-tab="tasks"]').click();
+  check(!$('#collab-tasks-section').classList.contains('hidden'), 'return to tasks');
+  closeCollabModal();
+  $('#collab-live-bar').click();
+  await wait();
+  check($('.cl-focused')?.dataset.linkDetail==='1','refocus on reopen');
   closeCollabModal();
   links[1].status='completed';
   links[0].status='completed';
