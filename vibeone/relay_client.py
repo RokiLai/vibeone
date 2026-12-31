@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 import websockets
 
 from . import config
-from .account_channel import AccountChannel
+from .account_channel import AccountChannel, load_bound_device_token
 from .host_access import muse_disabled_reply
 from .relay_asgi import AsgiWebSocketBridge, invoke_asgi_http
 from .relay_chunks import DEFAULT_CHUNK_BYTES, RpcRequestAssembler, split_rpc_response_frames
@@ -449,19 +449,18 @@ class RelayBridgeClient:
     async def _connect_loop(self) -> None:
         backoff = 1.0
         while not self._stop_event.is_set():
+            device_token = load_bound_device_token(self.identity.device_id)
+            if not device_token and not self.access_key:
+                await asyncio.sleep(2.0)
+                continue
             try:
                 async with websockets.connect(
-                    self.relay_url,
-                    ping_interval=25,
-                    ping_timeout=25,
-                    max_size=32 * 1024 * 1024,
+                    self.relay_url, ping_interval=25, ping_timeout=25, max_size=32 * 1024 * 1024,
                 ) as ws:
                     self._active_ws = ws
                     backoff = 1.0
-
                     async def send_json(obj: Dict[str, Any]) -> None:
                         await ws.send(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
-
                     await send_json({
                         "type": "host_hello",
                         "device_id": self.identity.device_id,
@@ -469,6 +468,7 @@ class RelayBridgeClient:
                         "public_key_b64": self.identity.public_key_b64,
                         "host_secret": self.identity.host_secret,
                         "access_key": self.access_key,
+                        "device_token": device_token,
                     })
 
                     async for raw in ws:

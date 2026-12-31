@@ -6,6 +6,16 @@ from .device_binding import DEFAULT_BINDING_PATH, HostBindingStore, normalize_re
 from .relay_crypto import derive_session_key
 
 
+def load_bound_device_token(host_id: str) -> str:
+    try:
+        binding = HostBindingStore(DEFAULT_BINDING_PATH).get_binding()
+    except Exception:
+        return ""
+    if not binding or str(binding.get("host_id") or "").strip() != str(host_id or "").strip():
+        return ""
+    return str(binding.get("device_token") or "").strip()
+
+
 class AccountChannel:
     def __init__(self, bridge):
         self.bridge = bridge
