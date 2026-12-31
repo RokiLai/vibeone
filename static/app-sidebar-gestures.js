@@ -255,7 +255,7 @@
     }
 
     $('btn-sidebar-open').addEventListener('click', openSidebar);
-    $('btn-sidebar-close').addEventListener('click', closeSidebar);
+    $('btn-sidebar-close')?.addEventListener('click', closeSidebar);
     els.sidebarBackdrop.addEventListener('click', closeSidebar);
     $('btn-empty-sidebar').addEventListener('click', openSidebar);
     els.bgTasksBadge.addEventListener('click', focusRunningTasks);

@@ -11,6 +11,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
 from .. import config
+from ..approval_sync import sync_duplicate_permission
 from .telemetry import sanitize_trace_token
 
 logger = config.logger
@@ -184,7 +185,9 @@ def build_ws_router(
                 key = str(msg.get("key", ""))
                 option_id = msg.get("option_id")
                 cancelled = bool(msg.get("cancelled", False))
-                await mgr.respond_permission(key, option_id, cancelled=cancelled)
+                resolved = await mgr.respond_permission(key, option_id, cancelled=cancelled)
+                if not resolved and key:
+                    await sync_duplicate_permission(mgr, key, _send_json)
             elif action == "cancel":
                 await mgr.cancel_current_turn(sid=cur_sid)
             elif action == "btw_prompt":

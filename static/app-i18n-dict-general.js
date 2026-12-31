@@ -59,4 +59,7 @@ window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
   '按需审批': 'On request',
   '自动执行': 'Auto',
   '完全权限': 'Full access',
+  '处理中...': 'Processing...',
+  '该权限请求已被其他设备处理': 'This permission request was already handled on another device',
+  '该权限请求已过期或已处理': 'This permission request has expired or been handled',
 });

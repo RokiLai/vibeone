@@ -129,7 +129,7 @@
       }
 
       let bindingScan = null;
-      function scanBinding(onCode, t) {
+      function openScanDialog(mode, onCode, t, titleText, hintText) {
         const modal = byId('qr-scanner-modal');
         if (bindingScan || !modal) return;
         const wrapper = document.createElement('dialog');
@@ -140,12 +140,21 @@
         modal.before(marker);
         wrapper.append(modal);
         document.body.append(wrapper);
-        bindingScan = {onCode, t, wrapper, marker, title, hint, oldTitle:title?.textContent, oldHint:hint?.textContent};
-        if (title) title.textContent = t('扫码绑定电脑');
-        if (hint) hint.textContent = t('请扫描电脑设置中的工作设备绑定二维码');
+        bindingScan = {mode, onCode, t, wrapper, marker, title, hint, oldTitle:title?.textContent, oldHint:hint?.textContent};
+        if (title) title.textContent = titleText;
+        if (hint) hint.textContent = hintText;
         wrapper.addEventListener('cancel', e => { e.preventDefault(); closeScanner(); });
         wrapper.showModal();
         openScanner();
+      }
+      function scanBinding(onCode, t) {
+        openScanDialog('device_bind', onCode, t, t('扫码绑定电脑'), t('请扫描电脑设置中的工作设备绑定二维码'));
+      }
+      function scanAccountLogin(onQrId, t) {
+        openScanDialog('account_login', onQrId, t, t('扫码登录其他设备'), t('请扫描另一台设备上的账号登录二维码'));
+      }
+      function scanAny(handlers, t) {
+        openScanDialog('any', handlers, t, t('扫一扫'), t('扫描账号登录或电脑绑定二维码'));
       }
 
       function closeScanner() {
@@ -165,9 +174,36 @@
 
       async function handleScannedText(rawText, fromLiveVideo = false) {
         if (bindingScan) {
-          const {onCode, t} = bindingScan;
+          const {mode, onCode, t} = bindingScan;
           let data;
           try { data = JSON.parse(rawText); } catch (_) {}
+          if (mode === 'any') {
+            if (data?.v === 1 && data.type === 'account_login' && data.origin === location.origin &&
+                typeof data.qr_id === 'string' && /^aqr_[A-Za-z0-9_-]{8,64}$/.test(data.qr_id)) {
+              closeScanner();
+              if (onCode.onAccountLogin) await onCode.onAccountLogin(data.qr_id);
+              return true;
+            }
+            if (data?.v === 2 && data.type === 'vibeone_device_bind' && data.relay === location.origin &&
+                typeof data.host_id === 'string' && data.host_id && typeof data.code === 'string' &&
+                /^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$/.test(data.code)) {
+              closeScanner();
+              if (onCode.onDeviceBind) await onCode.onDeviceBind(data.code, data.host_id);
+              return true;
+            }
+            setScannerError(t('请扫描当前中继的登录或绑定二维码。'));
+            return false;
+          }
+          if (mode === 'account_login') {
+            if (data?.v !== 1 || data.type !== 'account_login' || data.origin !== location.origin ||
+                typeof data.qr_id !== 'string' || !/^aqr_[A-Za-z0-9_-]{8,64}$/.test(data.qr_id)) {
+              setScannerError(t('请扫描当前中继的账号登录二维码。'));
+              return false;
+            }
+            closeScanner();
+            await onCode(data.qr_id);
+            return true;
+          }
           if (data?.v !== 2 || data.type !== 'vibeone_device_bind' || data.relay !== location.origin ||
               typeof data.host_id !== 'string' || !data.host_id || typeof data.code !== 'string' ||
               !/^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$/.test(data.code)) {
@@ -359,7 +395,7 @@
       if (typeof document !== 'undefined') bindEvents();
 
       return {
-        scanBinding, parseQrPayload,
+        scanBinding, scanAccountLogin, scanAny, parseQrPayload,
         openScanner,
         closeScanner,
         handleScannedText,

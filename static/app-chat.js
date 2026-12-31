@@ -390,27 +390,15 @@
           const isReject = (opt.kind || '').startsWith('reject') || opt.optionId === 'deny';
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = `flex-1 min-w-[90px] py-2 px-3 rounded-lg text-xs font-semibold active:scale-95 transition ${
-            isAllow
-              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-              : isReject
-              ? 'bg-rose-600/90 hover:bg-rose-500 text-white'
-              : 'bg-slate-700 hover:bg-slate-600 text-slate-100'
-          }`;
-          const zhLabel =
-            opt.optionId === 'allow'
-              ? '允许'
-              : opt.optionId === 'deny'
-              ? '拒绝'
-              : opt.name || opt.optionId;
-          btn.textContent = zhLabel;
+          const tone = isAllow ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+            : isReject ? 'bg-rose-600/90 hover:bg-rose-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-100';
+          btn.className = `flex-1 min-w-[90px] py-2 px-3 rounded-lg text-xs font-semibold active:scale-95 transition ${tone}`;
+          btn.textContent = opt.optionId === 'allow' ? '允许' : opt.optionId === 'deny' ? '拒绝' : (opt.name || opt.optionId);
           btn.addEventListener('click', () => {
-            sendWs({
-              type: 'permission_response',
-              key: perm.key,
-              option_id: opt.optionId,
-              cancelled: false,
-            });
+            if (btn.disabled) return;
+            actionsEl.querySelectorAll('button').forEach((b) => { b.disabled = true; b.classList.add('opacity-60', 'cursor-not-allowed'); });
+            btn.textContent = '处理中...';
+            sendWs({ type: 'permission_response', key: perm.key, option_id: opt.optionId, cancelled: false });
           });
           actionsEl.appendChild(btn);
         });

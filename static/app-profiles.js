@@ -14,15 +14,20 @@
       const unknown = !name || (name === 'default' && !state.currentProfileEmail &&
         !(state.profiles || []).some((p) => p.name === 'default' || p.name === 'agy'));
       const label = profileDisplayName(name);
-      lbl.textContent = unknown ? '未登录' : state.currentProfileEmail
+      const baseText = unknown ? '未登录' : state.currentProfileEmail
         ? `${label} · ${state.currentProfileEmail}` : `账号: ${label}`;
+      const relayText = typeof window !== 'undefined' && typeof window.formatRelayProfileHeader === 'function'
+        ? window.formatRelayProfileHeader(unknown ? '' : label)
+        : null;
+      lbl.textContent = relayText || baseText;
       if (typeof renderProfileToggleUnreadBadge === 'function') renderProfileToggleUnreadBadge();
     }
 
     function renderProfileList() {
       const box = $('profile-list');
       if (!box) return;
-      const list = Array.isArray(state.profiles) ? state.profiles : [];
+      const list = (Array.isArray(state.profiles) ? state.profiles : [])
+        .filter((p) => p && p.name !== 'muse' && p.backend !== 'muse');
       const curProfile =
         state.currentProfile === 'default' && !list.some((item) => item && item.name === 'default')
           ? 'agy'
@@ -155,6 +160,10 @@
           </button>
         </div>`;
 
+      if (typeof window !== 'undefined' && typeof window.renderRelayHierarchyProfiles === 'function'
+          && window.renderRelayHierarchyProfiles(box, rows, addBtn)) {
+        return;
+      }
       box.innerHTML = (rows || '<div class="text-[11px] text-slate-500 px-2 py-1">未检测到可用账号配置</div>') + addBtn;
     }
 
@@ -174,22 +183,6 @@
             const data = await res.json();
             list = Array.isArray(data.profiles) ? data.profiles : [];
             serverCur = data.current_profile || '';
-          }
-          if (typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.isRelayMode()) {
-            const st = await VibeRelayMuse.checkStatus().catch(() => null);
-            if (st && st.enabled) {
-              list = list.filter((p) => p && p.name !== 'muse');
-              list.push({
-                name: 'muse',
-                backend: 'muse',
-                email: '云端常驻',
-                logged_in: true,
-                is_current: state.currentProfile === 'muse',
-                warm: true,
-                deletable: false,
-                cloud: true,
-              });
-            }
           }
           if (!state.currentProfile && serverCur) state.currentProfile = serverCur;
           const activeName = state.currentProfile || serverCur;

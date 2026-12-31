@@ -2,7 +2,7 @@ import asyncio
 import base64
 import json
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
 try:
     from cryptography.hazmat.primitives import serialization as _crypto_serialization
@@ -34,6 +34,7 @@ class WebPushManager:
         self._private_pem: str = ""
         self._vapid: Any = None
         self.public_key: str = ""
+        self._relay_notifier: Optional[Callable[..., Awaitable[bool]]] = None
         if self.supported:
             try:
                 self._ensure_vapid_keys()
@@ -62,6 +63,13 @@ class WebPushManager:
         self.public_key = pub_b64
         self.store.set_meta("vapid_keys", {"private_pem": priv_pem, "public_b64": pub_b64})
         logger.info("Generated and persisted new VAPID keypair for Web Push")
+
+    def set_relay_notifier(self, notifier: Optional[Callable[..., Awaitable[bool]]]) -> None:
+        self._relay_notifier = notifier
+
+    @property
+    def has_relay_notifier(self) -> bool:
+        return self._relay_notifier is not None
 
     def list_subscriptions(self) -> List[Dict[str, Any]]:
         raw = self.store.get_meta("push_subscriptions", [])
@@ -118,13 +126,27 @@ class WebPushManager:
             return False, False
 
     async def send_notification(
-        self, title: str, body: str, session_id: str = "", tag: str = "", profile: str = ""
+        self,
+        title: str,
+        body: str,
+        session_id: str = "",
+        tag: str = "",
+        profile: str = "",
+        kind: str = "activity",
     ) -> Dict[str, Any]:
+        relay_notified = False
+        if self._relay_notifier is not None:
+            try:
+                relay_notified = bool(
+                    await self._relay_notifier(kind=kind, profile=profile, session_id=session_id)
+                )
+            except Exception as exc:
+                logger.debug("Relay push notifier error: %s", exc)
         if not self.supported or not self._private_pem:
-            return {"sent": 0, "failed": 0, "total": 0}
+            return {"sent": 0, "failed": 0, "total": 0, "relay_notified": relay_notified}
         subs = self.list_subscriptions()
         if not subs:
-            return {"sent": 0, "failed": 0, "total": 0}
+            return {"sent": 0, "failed": 0, "total": 0, "relay_notified": relay_notified}
         qs_parts = []
         if profile:
             qs_parts.append(f"profile={profile}")
@@ -174,6 +196,6 @@ class WebPushManager:
             failed,
             len(dead_endpoints),
         )
-        return {"sent": sent, "failed": failed, "total": len(subs)}
+        return {"sent": sent, "failed": failed, "total": len(subs), "relay_notified": relay_notified}
 
 

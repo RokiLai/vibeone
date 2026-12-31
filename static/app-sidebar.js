@@ -487,12 +487,7 @@
       if (typeof VibeTelemetry !== 'undefined') {
         const durMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - _sidebarRenderStart;
         if (durMs >= 40) {
-          VibeTelemetry.recordSpan(
-            'render_sidebar',
-            durMs,
-            { sessions: rawList.length, groups: groups.length },
-            { cat: 'perf', warnMs: 40, slowEvent: 'slow_render' }
-          );
+          VibeTelemetry.recordSpan('render_sidebar', durMs, { sessions: rawList.length, groups: groups.length }, { cat: 'perf', warnMs: 40, slowEvent: 'slow_render' });
         }
       }
     }

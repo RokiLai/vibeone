@@ -26,7 +26,7 @@
     '.vap-btn{min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid transparent;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}.vap-btn:disabled{opacity:.5;cursor:not-allowed}.vap-btn-primary{width:100%;background:#0284c7;color:#fff}.vap-btn-primary:hover:not(:disabled){background:#0369a1}.vap-btn-secondary{background:#171f30;border-color:#232f46;color:#e2e8f0;font-size:12px;min-height:36px;padding:6px 10px}.vap-btn-secondary:hover:not(:disabled){background:#232f46}.vap-btn-danger{background:rgba(136,19,55,.4);border-color:rgba(244,63,94,.4);color:#fda4af;font-size:12px;min-height:36px;padding:6px 10px;flex-shrink:0}.vap-btn-danger:hover:not(:disabled){background:rgba(136,19,55,.72)}',
     '.vap-code-box{padding:14px 12px;border-radius:12px;border:1px dashed rgba(245,158,11,.55);background:#0b0f17;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:15px;letter-spacing:.04em;color:#fef08a;text-align:center;word-break:break-all;user-select:all;-webkit-user-select:all}.vap-check-row{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45;color:#e2e8f0;cursor:pointer}.vap-check-row input{margin-top:3px;width:18px;height:18px;flex-shrink:0;accent-color:#10b981}',
     '.vap-account-card{padding:12px;border-radius:12px;border:1px solid #232f46;background:#171f30;display:flex;flex-direction:column;gap:8px}.vap-account-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.vap-email-wrap{min-width:0;display:flex;flex-direction:column;gap:4px}.vap-email{font-size:14px;font-weight:600;color:#f8fafc;overflow-wrap:anywhere}.vap-badge-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.vap-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:500}.vap-badge-muted{background:rgba(148,163,184,.16);color:#cbd5e1}.vap-badge-warn{background:rgba(245,158,11,.16);color:#fcd34d}.vap-badge-current{background:rgba(16,185,129,.18);color:#6ee7b7}',
-    '.vap-section-label{font-size:12px;font-weight:600;color:#cbd5e1}.vap-sessions{display:flex;flex-direction:column;gap:8px}.vap-session-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid #232f46;background:#0b0f17}.vap-session-info{min-width:0;display:flex;flex-direction:column;gap:4px}.vap-session-id{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;color:#e2e8f0;overflow-wrap:anywhere}.vap-session-meta{font-size:11px;color:#94a3b8}.vap-loading{padding:24px 8px;text-align:center;font-size:13px;color:#94a3b8}.vap-empty{padding:12px;text-align:center;font-size:12px;color:#94a3b8;border:1px dashed #232f46;border-radius:10px}',
+    '.vap-section-label{font-size:12px;font-weight:600;color:#cbd5e1}.vap-sessions{display:flex;flex-direction:column;gap:8px}.vap-sessions-fold{border-top:1px solid #1e293b;padding-top:10px}.vap-sessions-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:#94a3b8;padding:4px 2px}.vap-sessions-fold>summary::-webkit-details-marker{display:none}.vap-sessions-fold[open]>summary{color:#e2e8f0;margin-bottom:8px}.vap-session-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid #232f46;background:#0b0f17}.vap-session-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}.vap-session-id{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vap-session-meta{font-size:11px;color:#94a3b8}.vap-actions-nowrap{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;flex-shrink:0}.vap-loading{padding:24px 8px;text-align:center;font-size:13px;color:#94a3b8}.vap-empty{padding:12px;text-align:center;font-size:12px;color:#94a3b8;border:1px dashed #232f46;border-radius:10px}',
   ].join('\n');
 
   const normalizeLang = (lang) => (String(lang || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh');
@@ -114,6 +114,7 @@
     }
 
     function clearRoot() {
+      global.VibeAccountQr?.stopPolling?.();
       if (devicesCleanup) { devicesCleanup(); devicesCleanup = null; }
       activeListeners.forEach(({ node, event, handler }) => {
         if (node && typeof node.removeEventListener === 'function') node.removeEventListener(event, handler);
@@ -352,6 +353,11 @@
       listen(submitBtn, 'click', handleAuthSubmit);
       form.appendChild(submitBtn);
       card.appendChild(form);
+      if (state.tab === 'login' && global.VibeAccountQr?.mountQrLoginTrigger) {
+        global.VibeAccountQr.mountQrLoginTrigger(card, t, (res) => {
+          applyAccountPayload(res); state.view = 'account'; global.VibeAccountWorkspace?.signedIn(); render();
+        });
+      }
     }
 
     function renderRecoveryCodeView(card) {
@@ -408,10 +414,18 @@
       listen(refreshBtn, 'click', handleRefresh);
       top.appendChild(refreshBtn);
       infoCard.appendChild(top);
-      infoCard.appendChild(el('p', { 'data-role': 'privilege-note', className: 'vap-hint' }, t('已开通的 Muse 可直接使用。远程操作电脑需单独授权。')));
+      global.VibeAccountQr?.mountQrApproveButton?.(infoCard, t, (m) => { state.notice = m; state.error = ''; render(); }, showError);
       card.appendChild(infoCard);
 
-      card.appendChild(el('div', { className: 'vap-section-label' }, t('已登录设备')));
+      if (typeof global.mountDevicesSection === 'function' && typeof global.createDevicesApi === 'function') {
+        const slot = el('div', { 'data-role': 'devices-slot' });
+        card.appendChild(slot);
+        const current = state.sessions.find((session) => session.current);
+        devicesCleanup = global.mountDevicesSection(slot, global.createDevicesApi(), resolvedLang, current?.session_id);
+      }
+
+      const fold = el('details', { className: 'vap-sessions-fold' });
+      fold.appendChild(el('summary', null, `${t('已登录设备')} (${state.sessions.length})`));
       const list = el('div', { 'data-role': 'session-list', className: 'vap-sessions' });
       if (!state.sessions.length) {
         list.appendChild(el('div', { 'data-role': 'empty-sessions', className: 'vap-empty' }, t('暂无活跃会话')));
@@ -420,30 +434,21 @@
           const row = el('div', { 'data-role': 'session-row', 'data-session-id': sess.session_id, className: 'vap-session-row' });
           const info = el('div', { className: 'vap-session-info' });
           const badgeRow = el('div', { className: 'vap-badge-row' });
-          badgeRow.appendChild(el('span', { 'data-role': 'session-id', className: 'vap-session-id' }, sess.session_id));
           badgeRow.appendChild(el('span', { 'data-role': 'session-badge', className: sess.current ? 'vap-badge vap-badge-current' : 'vap-badge vap-badge-muted' }, sess.current ? t('当前设备') : t('其他设备')));
+          badgeRow.appendChild(el('span', { 'data-role': 'session-id', className: 'vap-session-id', title: sess.session_id }, sess.session_id));
           info.appendChild(badgeRow);
-          info.appendChild(el('div', { 'data-role': 'session-created', className: 'vap-session-meta' }, `${t('登录时间')}: ${formatUtcSeconds(sess.created_at)}`));
+          info.appendChild(el('div', { 'data-role': 'session-created', className: 'vap-session-meta' }, formatUtcSeconds(sess.created_at)));
           row.appendChild(info);
-
           const isRevoking = state.revokingId === sess.session_id;
           const revokeLabel = isRevoking ? (sess.current ? t('退出中...') : t('撤销中...')) : (sess.current ? t('退出当前设备') : t('撤销此端'));
-          const revokeBtn = el('button', {
-            type: 'button', 'data-role': 'revoke-btn', 'data-session-id': sess.session_id,
-            disabled: state.refreshing || Boolean(state.revokingId), className: 'vap-btn vap-btn-danger',
-          }, revokeLabel);
+          const revokeBtn = el('button', { type: 'button', 'data-role': 'revoke-btn', 'data-session-id': sess.session_id, disabled: state.refreshing || Boolean(state.revokingId), className: 'vap-btn vap-btn-danger' }, revokeLabel);
           listen(revokeBtn, 'click', () => handleRevoke(sess));
           row.appendChild(revokeBtn);
           list.appendChild(row);
         });
       }
-      card.appendChild(list);
-      if (typeof global.mountDevicesSection === 'function' && typeof global.createDevicesApi === 'function') {
-        const slot = el('div', { 'data-role': 'devices-slot' });
-        card.appendChild(slot);
-        const current = state.sessions.find((session) => session.current);
-        devicesCleanup = global.mountDevicesSection(slot, global.createDevicesApi(), resolvedLang, current?.session_id);
-      }
+      fold.appendChild(list);
+      card.appendChild(fold);
     }
 
     function render() {

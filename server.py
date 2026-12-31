@@ -34,6 +34,7 @@ from vibeone.engines import ProfileManagerPool
 from vibeone.host_access import HostAccessMiddleware
 from vibeone.push import WebPushManager
 from vibeone.relay_client import RelayBridgeClient
+from vibeone.relay_push import make_relay_push_notifier
 from vibeone.restart import _spawn_launchd_restart, make_deferred_restart_trigger
 from vibeone.routes.auth import _PASSKEY_CHALLENGES, _PASSKEY_CHALLENGE_TTL, build_auth_router
 from vibeone.routes.files import (
@@ -134,6 +135,7 @@ async def lifespan(app: FastAPI):
             asyncio.create_task(asyncio.to_thread(cleanup_orphan_uploads))
             if relay_bridge is not None:
                 app.state.relay_bridge = relay_bridge
+                push_manager.set_relay_notifier(make_relay_push_notifier(relay_bridge))
                 relay_bridge.start()
             yield
         if relay_bridge is not None:

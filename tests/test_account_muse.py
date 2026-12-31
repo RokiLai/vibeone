@@ -68,30 +68,18 @@ class AccountMuseTests(unittest.TestCase):
                 body = result.stdout.split('<body', 1)[1].split('>', 1)[0]
                 self.assertIn('data-result="pass"', body, body)
 
-    def test_switch_to_muse_keeps_host_profiles(self):
+    def test_host_profiles_exclude_muse_when_standalone(self):
         scripts = '\n'.join((ROOT/'static'/f).read_text() for f in ('app-muse-relay.js', 'app-profiles.js'))
         harness = """<!doctype html><body data-vibeone-relay="1">
         <span id="profile-current-label"></span><div id="profile-list"></div>
         <script>
         const $=id=>document.getElementById(id);
         const escapeHtml=s=>String(s??'');
-        const state={currentProfile:'muse',currentProfileEmail:'',profiles:[]};
+        const state={currentProfile:'agy2',currentProfileEmail:'',profiles:[]};
         const requests=[];
-        const context='d'.repeat(64);
         window.VibeAccountWorkspace={cloud:false,credential:{bindingId:'b1',deviceId:'h1'}};
-        const VibeTransport={
-          getConfig:()=>({mode:'relay',relayUrl:'https://example.test',deviceId:'h1'}),
-          getMode:()=>'relay',
-          useAccountMuse(){},
-        };
-        window.fetch=async (url)=>{
-          if(url==='/relay/muse/account/status')return Response.json({authenticated:true,enabled:true,context});
-          throw Error('unexpected_window_fetch:'+url);
-        };
         async function apiFetch(path){
-          if(VibeRelayMuse.shouldHandleFetch(path))return VibeRelayMuse.fetch(path);
           requests.push(path);
-          if(path.includes('profile=muse'))return new Response('forbidden',{status:403});
           return Response.json({current_profile:'agy2',profiles:[
             {name:'agy2',backend:'agy',email:'a@example.com',logged_in:true,is_current:true,warm:true},
             {name:'codex',backend:'codex',email:'c@example.com',logged_in:true,is_current:false,warm:true},
@@ -100,14 +88,9 @@ class AccountMuseTests(unittest.TestCase):
         """ + scripts + """
         window.addEventListener('load',async()=>{
           try{
-            await VibeRelayMuse.checkStatus();
             await loadProfiles();
             const names=state.profiles.map(p=>p.name);
-            if(requests.join(',')!=='/api/profiles')throw Error('bad_request:'+requests.join(','));
-            if(names.join(',')!=='agy2,codex,muse')throw Error('bad_profiles:'+names.join(','));
-            if(!state.profiles.find(p=>p.name==='muse')?.is_current)throw Error('muse_not_current');
-            window.VibeAccountWorkspace.cloud=true;
-            if(!VibeRelayMuse.shouldHandleFetch('/api/profiles'))throw Error('cloud_should_handle');
+            if(names.join(',')!=='agy2,codex')throw Error('bad_profiles:'+names.join(','));
             document.body.dataset.result='pass';
           }catch(e){document.body.dataset.error=e.message}
         });

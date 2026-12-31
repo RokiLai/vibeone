@@ -236,6 +236,8 @@ self.addEventListener('push', (event) => {
     renotify: true,
     data: {
       url: payload.url || '/',
+      device_id: payload.device_id || '',
+      cloud: Boolean(payload.cloud),
       session_id: payload.session_id || '',
       profile: payload.profile || '',
     },
@@ -251,8 +253,12 @@ self.addEventListener('notificationclick', (event) => {
   const data = event.notification.data || {};
   const targetSid = data.session_id || '';
   const targetProfile = data.profile || '';
+  const targetDevice = data.device_id || '';
+  const targetCloud = Boolean(data.cloud);
   const qs = [];
-  if (targetProfile) qs.push(`profile=${encodeURIComponent(targetProfile)}`);
+  if (targetCloud) qs.push('cloud=1');
+  else if (targetDevice) qs.push(`device=${encodeURIComponent(targetDevice)}`);
+  if (targetProfile && !targetCloud) qs.push(`profile=${encodeURIComponent(targetProfile)}`);
   if (targetSid) qs.push(`session=${encodeURIComponent(targetSid)}`);
   const targetUrl = qs.length ? `/?${qs.join('&')}` : (data.url || '/');
 
@@ -263,6 +269,8 @@ self.addEventListener('notificationclick', (event) => {
           try {
             client.postMessage({
               type: 'open_session',
+              device_id: targetDevice,
+              cloud: targetCloud,
               session_id: targetSid,
               profile: targetProfile,
             });

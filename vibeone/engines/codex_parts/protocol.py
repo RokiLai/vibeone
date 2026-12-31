@@ -6,6 +6,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from ...approval_sync import record_permission_resolved
+
 
 class CodexProtocolMixin:
     """Handles Codex JSON-RPC messages, approval requests, notifications, and quota."""
@@ -121,6 +123,7 @@ class CodexProtocolMixin:
                 title=f"需确认权限 · {rt_title}",
                 body=title,
                 tag=f"agy-perm-{sid}",
+                kind="permission",
             )
             return
 
@@ -172,6 +175,7 @@ class CodexProtocolMixin:
             decision = "decline" if (cancelled or not option_id) else str(option_id)
             result_payload = {"decision": decision}
 
+        record_permission_resolved(self, skey, option_id, cancelled)
         await self._write_json({"jsonrpc": "2.0", "id": perm["request_id"], "result": result_payload})
         await self.broadcast(
             {

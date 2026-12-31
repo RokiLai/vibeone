@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...approval_sync import record_permission_resolved
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -234,6 +235,7 @@ class ACPRpcMixin:
                 title=f"需确认权限 · {rt_title}",
                 body=str(perm_record["tool_call"]["title"] or "有操作等待审批"),
                 tag=f"agy-perm-{sid}",
+                kind="permission",
             )
             logger.info("Permission requested (id=%s, sid=%s): %s", key, sid[:8], perm_record["tool_call"]["title"])
         else:
@@ -269,6 +271,7 @@ class ACPRpcMixin:
         else:
             result_payload = {"outcome": {"outcome": "selected", "optionId": option_id}}
 
+        record_permission_resolved(self, skey, option_id, cancelled)
         await self._write_json(
             {
                 "jsonrpc": "2.0",

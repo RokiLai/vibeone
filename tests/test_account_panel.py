@@ -219,7 +219,7 @@ console.log(JSON.stringify({
 """)
         self.assertEqual((out["loadingView"], out["i18nSkip"], out["closeClicks"], out["loadedView"]), ("loading", "1", 1, "account"))
         self.assertEqual((out["email"], out["unverifiedBadge"], out["badges"]), ("alice@example.com", "邮箱未验证", ["当前设备", "其他设备"]))
-        self.assertTrue(out["hasPrivilegeNote"] and out["stillTwoSessions"] and out["refreshDisabledDuringRevoke"] and out["revokeDisabledDuringRefresh"])
+        self.assertTrue(out["stillTwoSessions"] and out["refreshDisabledDuringRevoke"] and out["revokeDisabledDuringRefresh"])
         self.assertIn("2023-11-14 22:13 UTC", out["created"])
         self.assertIn("未找到", out["failedRevokeErr"])
         self.assertEqual((out["afterOtherView"], out["afterOtherIds"], out["afterOtherNotice"]), ("account", ["sess-cur"], "已撤销该设备会话"))

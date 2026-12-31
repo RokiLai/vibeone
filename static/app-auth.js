@@ -10,7 +10,36 @@
       pendingDeepLinkProfile: new URLSearchParams(location.search).get('profile') || '',
     };
 
-    async function handleOpenSessionDeepLink(targetSid, targetProfile) {
+    function isRelayAccountPushMode() {
+      return document.body?.dataset?.vibeoneRelay === '1' && Boolean(window.VibeAccountWorkspace);
+    }
+
+    function pushApiFetch(subpath, init) {
+      if (isRelayAccountPushMode()) {
+        return fetch(`/relay/v2/push${subpath}`, Object.assign({ credentials: 'same-origin' }, init || {}));
+      }
+      return apiFetch(`/api/push${subpath}`, Object.assign({ credentials: 'same-origin' }, init || {}));
+    }
+
+    async function handleOpenSessionDeepLink(targetSid, targetProfile, targetDeviceId = '', targetCloud = false) {
+      if (isRelayAccountPushMode()) {
+        if (targetCloud || targetProfile === 'muse') {
+          await window.VibeAccountWorkspace.switchToMuse(targetSid || '');
+          return;
+        }
+        const curDeviceId = window.VibeAccountWorkspace.credential?.deviceId || '';
+        if (targetDeviceId && targetDeviceId !== curDeviceId && typeof window.createDevicesApi === 'function') {
+          try {
+            const res = await window.createDevicesApi().list();
+            const devices = Array.isArray(res && res.devices) ? res.devices : [];
+            const found = devices.find(d => (d.host_id === targetDeviceId || d.binding_id === targetDeviceId) && d.online);
+            if (found) {
+              await window.VibeAccountWorkspace.switchDevice(found.binding_id, targetProfile || '', targetSid || '');
+              return;
+            }
+          } catch (_) {}
+        }
+      }
       if (targetProfile === 'muse' && !window.VibeAccountWorkspace) return;
       if (targetProfile && targetProfile !== state.currentProfile) {
         await switchProfile(targetProfile);
@@ -65,7 +94,12 @@
         navigator.serviceWorker.addEventListener('message', (ev) => {
           const data = ev.data || {};
           if (data.type === 'open_session') {
-            handleOpenSessionDeepLink(data.session_id || '', data.profile || '');
+            handleOpenSessionDeepLink(
+              data.session_id || '',
+              data.profile || '',
+              data.device_id || '',
+              Boolean(data.cloud)
+            );
           }
         });
       } catch (_) {
@@ -73,7 +107,7 @@
       }
 
       try {
-        const res = await apiFetch('/api/push/config', { credentials: 'same-origin' });
+        const res = await pushApiFetch('/config');
         if (res.ok) {
           const cfg = await res.json();
           pushState.backendSupported = Boolean(cfg.supported);
@@ -89,10 +123,9 @@
             // Re-sync subscription with server silently on boot
             const subJson = existingSub.toJSON();
             if (subJson?.endpoint && subJson?.keys) {
-              apiFetch('/api/push/subscribe', {
+              pushApiFetch('/subscribe', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                credentials: 'same-origin',
                 body: JSON.stringify({ endpoint: subJson.endpoint, keys: subJson.keys }),
               }).catch(() => {});
             }
@@ -123,10 +156,9 @@
           if (sub) {
             const endpoint = sub.endpoint;
             await sub.unsubscribe();
-            await apiFetch('/api/push/unsubscribe', {
+            await pushApiFetch('/unsubscribe', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              credentials: 'same-origin',
               body: JSON.stringify({ endpoint }),
             });
           }
@@ -146,15 +178,18 @@
           showToast('未授予通知权限，请在系统设置中允许通知', true);
           return;
         }
+        const prevSub = await pushState.swReg.pushManager.getSubscription();
+        if (prevSub) {
+          try { await prevSub.unsubscribe(); } catch (_) {}
+        }
         const sub = await pushState.swReg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(pushState.publicKey),
         });
         const subJson = sub.toJSON();
-        const res = await apiFetch('/api/push/subscribe', {
+        const res = await pushApiFetch('/subscribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
           body: JSON.stringify({ endpoint: subJson.endpoint, keys: subJson.keys }),
         });
         if (!res.ok) {
@@ -173,7 +208,7 @@
     els.btnPushToggle.addEventListener('click', togglePushSubscription);
     els.btnPushTest.addEventListener('click', async () => {
       try {
-        const res = await apiFetch('/api/push/test', { method: 'POST', credentials: 'same-origin' });
+        const res = await pushApiFetch('/test', { method: 'POST' });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.sent > 0) {
           showToast('测试通知已发送，请查看系统通知栏');

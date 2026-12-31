@@ -36,9 +36,7 @@
           card.id = 'host-account-binding';
           card.className = 'space-y-2 border-b border-border pb-3 text-xs text-slate-300';
           card.dataset.i18nSkip = '1';
-          const endpointBox = byId('host-relay-endpoint');
-          if (endpointBox) endpointBox.after(card);
-          else hostBox.prepend(card);
+          hostBox.prepend(card);
         }
         function add(tag, text, cls = '') {
           const node = document.createElement(tag);
@@ -113,36 +111,6 @@
         }
       }
 
-      function renderReadOnlyRelayInfo(hostBox, st) {
-        const t = text => document.documentElement.lang === 'en'
-          ? window.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN[text] || text : text;
-        const rawUrl = String(st?.relay_url || '').trim();
-        const pubUrl = String(st?.public_url || '').trim();
-        const isLocalRelay = /^wss?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(rawUrl);
-        const displayUrl = (isLocalRelay && pubUrl ? pubUrl : rawUrl)
-          .replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/relay\/host\/?$/, '')
-          || 'https://vibeone.rokilai.online';
-        let box = byId('host-relay-endpoint');
-        if (!box) {
-          box = document.createElement('section');
-          box.id = 'host-relay-endpoint';
-          box.className = 'space-y-1 border-b border-border pb-3 text-xs text-slate-300';
-          box.dataset.i18nSkip = '1';
-          hostBox.prepend(box);
-        }
-        box.replaceChildren();
-        const title = document.createElement('div');
-        title.className = 'font-medium text-white';
-        title.textContent = t('中继服务地址');
-        const val = document.createElement('div');
-        val.className = 'font-mono text-[11px] text-emerald-300 break-all select-all';
-        val.textContent = displayUrl.replace(/^https?:\/\//i, '');
-        const hint = document.createElement('p');
-        hint.className = 'text-[11px] text-slate-400';
-        hint.textContent = t('如需自建中继服务，请修改 .env 中的 VIBEONE_RELAY_URL 后重启服务。');
-        box.append(title, val, hint);
-      }
-
       async function refreshHostRelayInfo() {
         const hostBox = byId('relay-host-box');
         const codeEl = byId('relay-host-pair-code');
@@ -160,7 +128,6 @@
           const st = await res.json();
           if (!st.enabled) {
             hostBox.classList.remove('hidden');
-            byId('host-relay-endpoint')?.remove();
             const note = byId('relay-disabled-note') || document.createElement('p');
             note.id = 'relay-disabled-note';
             note.textContent = '本机已禁用中继服务，如需启用请检查 .env 中的 VIBEONE_RELAY_URL。';
@@ -170,7 +137,6 @@
           byId('relay-disabled-note')?.remove();
           hostBox.classList.remove('hidden');
           if (isLoopbackDirect) {
-            renderReadOnlyRelayInfo(hostBox, st);
             refreshBinding(hostBox);
           }
           if (devEl) devEl.textContent = st.device_id || '-';

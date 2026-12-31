@@ -326,7 +326,9 @@ class CodexTurnsMixin:
                         push_title = f"任务已完成 · {label}"
                         push_body = last_asst or "回复已生成，点击查看"
                         push_tag = f"agy-done-{sid}"
-                    push_task = self._schedule_push_if_unseen(sid, title=push_title, body=push_body, tag=push_tag)
+                    push_task = self._schedule_push_if_unseen(
+                        sid, title=push_title, body=push_body, tag=push_tag, kind="turn_end"
+                    )
                 config.trigger_deferred_restart(push_task=push_task)
 
     async def cancel_current_turn(self, sid: Optional[str] = None) -> None:

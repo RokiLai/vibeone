@@ -279,21 +279,20 @@
     function renderDeviceRow(d) {
       const card = el('div', { className: 'vap-session-row', 'data-device-id': d.binding_id });
       const info = el('div', { className: 'vap-session-info' });
-      const badges = el('div', { className: 'vap-badge-row' });
 
+      const titleRow = el('div', { className: 'vap-badge-row' });
+      titleRow.appendChild(el('div', { className: 'vap-session-id', title: d.host_id }, d.name));
       if (d.status === 'pending_verify') {
-        badges.appendChild(el('span', { className: 'vap-badge vap-badge-warn' }, t('待验证')));
+        titleRow.appendChild(el('span', { className: 'vap-badge vap-badge-warn' }, t('待验证')));
       } else if (d.online) {
-        badges.appendChild(el('span', { className: 'vap-badge vap-badge-current' }, t('在线')));
+        titleRow.appendChild(el('span', { className: 'vap-badge vap-badge-current' }, t('在线')));
       } else {
-        badges.appendChild(el('span', { className: 'vap-badge vap-badge-muted' }, t('离线')));
+        titleRow.appendChild(el('span', { className: 'vap-badge vap-badge-muted' }, t('离线')));
       }
-
-      info.appendChild(el('div', { className: 'vap-session-id' }, d.name));
-      info.appendChild(badges);
-      const agentsCount = Array.isArray(d.agents_summary) ? d.agents_summary.length : 0;
-      info.appendChild(el('div', { className: 'vap-session-meta' },
-        `${d.platform || 'host'} · ${d.host_id} · ${agentsCount} Agents`));
+      info.appendChild(titleRow);
+      const platMap = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' };
+      const plat = platMap[String(d.platform || '').toLowerCase()] || d.platform || 'Host';
+      info.appendChild(el('div', { className: 'vap-session-meta', title: d.host_id }, plat));
       if (d.status === 'pending_verify') {
         const verify = el('button', { type: 'button', className: 'vap-btn vap-btn-primary',
           disabled: state.busy, 'data-device-verify': d.binding_id }, t('验证这台电脑'));
@@ -304,7 +303,8 @@
         info.appendChild(verify);
       }
 
-      if (workspace && d.status === 'active' && d.online && d.client_trusted) {
+      const inWorkspace = Boolean(workspace && (workspace.credential || workspace.cloud));
+      if (workspace && !inWorkspace && d.status === 'active' && d.online && d.client_trusted) {
         const current = workspace.credential?.bindingId === d.binding_id;
         const enter = el('button', { type: 'button', className: 'vap-btn vap-btn-primary',
           disabled: state.busy || current, 'data-device-connect': d.binding_id },
@@ -322,7 +322,7 @@
       }
       card.appendChild(info);
 
-      const acts = el('div', { className: 'vap-badge-row' });
+      const acts = el('div', { className: 'vap-actions-nowrap' });
       if (state.renameId === d.binding_id) {
         const saveBtn = el('button', {
           type: 'button', className: 'vap-btn vap-btn-secondary', disabled: state.busy, 'data-device-rename-save': d.binding_id,

@@ -84,8 +84,12 @@ class ACPNotificationsMixin:
             return False
         return any(self._client_visible.get(ws, True) for ws in viewers)
 
-    def _schedule_push_if_unseen(self, sid: str, title: str, body: str, tag: str = "") -> Optional[asyncio.Task]:
-        if not self.push or not self.push.supported:
+    def _schedule_push_if_unseen(
+        self, sid: str, title: str, body: str, tag: str = "", kind: str = "activity"
+    ) -> Optional[asyncio.Task]:
+        if not self.push or (
+            not self.push.supported and not getattr(self.push, "has_relay_notifier", False)
+        ):
             return None
         if self._has_visible_viewer_for(sid):
             logger.debug(
@@ -101,6 +105,7 @@ class ACPNotificationsMixin:
                 session_id=sid,
                 tag=tag,
                 profile=self.current_profile,
+                kind=kind,
             )
         )
         self._push_tasks.add(task)
