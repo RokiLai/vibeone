@@ -32,6 +32,23 @@ def _ensure_group_metadata(body):
     body["group_title"] = (title[:39].rstrip() + "…") if len(title) > 40 else title
 
 
+def scope_context(base_context, body):
+    """Derive a structured project+group scoped reuse key from a member context."""
+    if not base_context:
+        return ""
+    project = body.get("project") or ""
+    if body.get("group_id"):
+        group = ["id", body["group_id"]]
+    else:
+        group = ["title", body.get("group_title") or ""]
+    return json.dumps(
+        {"v": 1, "context": base_context, "project": project, "group": group},
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
 def check_key(key):
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", key):
         raise HTTPException(422, "Invalid idempotency key")
@@ -169,6 +186,8 @@ class Dispatcher:
                 body["model"] = resolved
             else:
                 body["model"] = req_model
+        raw_context = member.get("context", "") if member.get("reuse") else ""
+        context = raw_context if remote else scope_context(raw_context, body)
         return Job(
             target["profile"],
             set() if remote else write_roots(cwd, body["allowed_paths"]),
@@ -176,7 +195,7 @@ class Dispatcher:
             workspace_id=selected["id"], access=selected["access"],
             parent=self.parent["session_id"],
             workdir=cwd, model=body.get("model") or "",
-            context=member.get("context", "") if member.get("reuse") else "",
+            context=context,
         )
 
     def launch(self, tid, job, body, child=None):
