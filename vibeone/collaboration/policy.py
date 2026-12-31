@@ -6,8 +6,19 @@ DEFAULT_STRATEGY = "balanced"
 
 OBJECTIVES = {
     "balanced": "Balance quality, elapsed time and quota. Delegate substantial independent work.",
-    "save_lead": "Conserve lead quota. Offload self-contained, output-heavy work and tests. "
-                 "Keep contracts, integration and targeted verification with the lead.",
+    "save_lead": (
+        "Conserve lead quota. The current account is the lead regardless of engine; minimize lead "
+        "quota usage while preserving quality. Within delegation permissions, default to delegating "
+        "complete units—investigation, design, coding, debugging, tests and review (using another "
+        "worker where useful)—and require concise evidence reports. Keep decisions, contracts, "
+        "integration and independent targeted verification with the lead; avoid pulling full logs or "
+        "duplicating worker work. Dynamically evaluate all available models, efforts and comparable "
+        "quota pools without default bias, staying conservative with AGY Claude pools even at high "
+        "percentages. Prefer targeted revisions in the original task context within limits; after a "
+        "terminal state, adjust or split scope and try other eligible models or accounts respecting "
+        "explicit choices, authorized scope and dependencies while skipping exhausted resources—no "
+        "blind retries—before falling back to lead execution."
+    ),
     "save_total": "Minimize combined usage. Prefer local execution when briefing, duplicated "
                   "context and review outweigh the benefit. Batch related work.",
     "speed": "Minimize elapsed time. Parallelize independent work early and handle critical "
