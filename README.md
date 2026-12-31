@@ -8,22 +8,16 @@
 
 VibeOne is a self-hosted web console for **OpenAI Codex CLI** and **Antigravity CLI** running on your own machine. Kick off a bug fix or refactor before stepping away from your desk, then monitor streaming progress, review Git diffs, approve permissions, and send follow-up prompts right from your phone. Your code, session history, and CLI credentials stay strictly on your local computer.
 
-<p align="center">
-  <img src="docs/demo/mobile-workflow.gif" width="250" alt="VibeOne mobile demo: open a running session, inspect Git diff, and send a follow-up prompt">
-  <img src="docs/demo/sidebar.png" width="250" alt="VibeOne mobile sidebar: workspace groups, active runs, and pending approvals">
-  <img src="docs/demo/ios-push.jpg" width="250" alt="VibeOne Web Push notification on iPhone Lock Screen">
-</p>
-
-> Demo captures use simulated task data. See also the [static session screenshot](docs/demo/mobile.png).
-
 ---
 
 ## Highlights
 
-- **Keep coding away from your desk**: Stream live output, inspect Git diffs, approve tool permissions, and send follow-up instructions from any mobile browser. Add VibeOne to your iPhone Home Screen to receive native iOS Web Push notifications when tasks finish or need approval.
-- **Manage multiple projects in parallel**: Switch between workspaces and sessions from one mobile-first sidebar, monitor background runs, and persist full session history locally in SQLite.
-- **Unified multi-account & dual-engine control**: Switch seamlessly between multiple Codex and Antigravity accounts with background prewarming and per-account model/reasoning preferences.
-- **Direct local official CLI integration**: Talks directly to `codex app-server --stdio` and `agy acp --stdio` over stdio ([Codex integration guide](https://developers.openai.com/blog/codex-as-a-platform) · [Antigravity ACP docs](https://antigravity.google/docs/cli/acp/)). Uses your own local CLI logins with zero third-party relay servers.
+- **Local loopback-only, zero-login desktop use**: Open `http://127.0.0.1:8765` on your computer with no login screen. Direct LAN, public, reverse-proxied, and cross-origin requests are rejected at the host boundary.
+- **Keep coding away from your desk via E2EE Relay**: Sign in on your phone or another browser with **Email + Passkey** via [vibeone-relay](https://github.com/RokiLai/vibeone-relay). Stream live output, inspect Git diffs, approve tool permissions, and receive iOS Web Push notifications when tasks finish or need approval.
+- **Account-scoped multi-device binding**: Link one or more work computers to your Relay account via QR code or 12-character code in Settings. Once linked, any phone or browser signed in to the same account can access the workspace directly.
+- **Unified multi-account, dual-engine & collaboration control**: Switch seamlessly between multiple Codex and Antigravity accounts with background prewarming, per-account model/reasoning preferences, Mermaid diagram rendering, and multi-account Agent collaboration.
+- **Cloud Muse on Relay**: Cloud-hosted Muse chat and API Key management live exclusively on Relay accounts (local mode stays focused on Codex/Antigravity development).
+- **Direct local official CLI integration**: Talks directly to `codex app-server --stdio` and `agy acp --stdio` over stdio ([Codex integration guide](https://developers.openai.com/blog/codex-as-a-platform) · [Antigravity ACP docs](https://antigravity.google/docs/cli/acp/)). Your code, session history, and CLI credentials stay on your own machine.
 
 ---
 
@@ -44,7 +38,7 @@ Install Git, Python 3.9+ with venv and pip, and curl. The command below runs the
 curl -fsSL https://raw.githubusercontent.com/RokiLai/vibeone/main/install.sh | bash
 ```
 
-In an existing checkout, run `./install.sh` from the project root. It prepares the virtual environment, installs dependencies and creates a random login token if `.env` is missing. Existing settings are preserved. Once the background service starts, open http://127.0.0.1:8765 and sign in with `VIBEONE_WEB_TOKEN` from your local `.env`. Logs are in `.cache/service.log`.
+In an existing checkout, run `./install.sh` from the project root. It prepares the virtual environment, installs dependencies, and initializes `.env` if missing while preserving existing settings. Once the background service starts, open `http://127.0.0.1:8765` locally with no login required. Logs are in `.cache/service.log`.
 
 Wait for sessions to finish before upgrading. The service will briefly stop.
 
@@ -67,47 +61,32 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env and set VIBEONE_WEB_TOKEN to a strong random secret
+# Optional: set VIBEONE_RELAY_URL in .env if you want remote access via VibeOne Relay
 
 ./start.sh
 ```
 
-Open `http://127.0.0.1:8765` in your browser and sign in with `VIBEONE_WEB_TOKEN`.
+Open `http://127.0.0.1:8765` in your local browser—loopback access requires no login.
 
 ---
 
-## Mobile Remote Access & iPhone Push
+## Mobile Remote Access (E2EE Relay) & iPhone Push
 
-> **Security note**: VibeOne is designed for single-user self-hosting. Once signed in, it has access to your local workspaces and logged-in agents. Keep VibeOne bound to loopback (`127.0.0.1:8765`) and expose it only over a private VPN or an access-controlled HTTPS reverse proxy. Codex `auto` mode can write to your workspace and access the network; `full-access` disables the file sandbox.
+> **Access boundary**: Local VibeOne only accepts direct loopback requests (`127.0.0.1` / `localhost`) and in-process Relay bridge scopes. Public/LAN direct access and reverse-proxied direct access are intentionally disabled; all remote access goes through **VibeOne Relay** with end-to-end encryption (ECDH P-256 + HKDF-SHA256 + AES-256-GCM).
 
-### Option 1: Tailscale (Recommended, zero domain setup)
+### Connect via VibeOne Relay
 
-1. Sign in to the same Tailscale network on both your computer and phone, and enable MagicDNS + HTTPS certificates in the Tailscale admin console.
-2. Start VibeOne locally on `127.0.0.1:8765`, then run in another terminal:
-
-   ```bash
-   tailscale serve --bg http://127.0.0.1:8765
-   ```
-
-3. Open the `https://…ts.net` URL from your phone while connected to Tailscale and sign in with your token ([Tailscale Serve docs](https://tailscale.com/docs/reference/tailscale-cli/serve)).
-
-### Option 2: Custom Domain + Caddy
-
-1. Point your domain's DNS (`A`/`AAAA`) to your public host and ensure TCP 80/443 reach Caddy (if your ISP uses CGNAT without public IPv6, use Tailscale above).
-2. Copy [Caddyfile.example](Caddyfile.example) to `Caddyfile`, replace the domain, and add your own ingress access control.
-3. Run VibeOne and Caddy:
-
-   ```bash
-   ./start.sh
-   caddy run --config Caddyfile
-   ```
-
-   Caddy automatically provisions and renews TLS certificates ([Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https)).
+1. Deploy or point to your `vibeone-relay` instance and set `VIBEONE_RELAY_URL` in your local `.env`, then restart VibeOne.
+2. Open your Relay HTTPS URL on your phone or browser and sign in with **Email + Passkey** (invitation-based registration).
+3. Link your computer to your account:
+   - On your computer, open `http://127.0.0.1:8765` → **Settings → Work device linking → Link account** to display a QR code and 12-character code.
+   - On your phone, open **Settings → Relay account center → Add Device**, scan the QR code or enter the code, and confirm.
+4. Once linked to your account, any phone or browser signed in to the same account can connect to that computer's workspace automatically. You can unbind from either side at any time without deleting local files or sessions.
 
 ### Enable iPhone Push Notifications (iOS PWA)
 
 1. Set `VIBEONE_VAPID_SUBJECT=mailto:your@domain.com` in `.env` (must use a real domain, never `@localhost`) and restart VibeOne.
-2. Open your trusted HTTPS URL in iPhone Safari and tap **Share → Add to Home Screen**.
+2. Open your Relay HTTPS URL in iPhone Safari and tap **Share → Add to Home Screen**.
 3. Launch VibeOne from the Home Screen icon, open Settings, and enable Web Push notifications.
 
 ---
@@ -118,10 +97,10 @@ Common settings (see [.env.example](.env.example) for a starter template):
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `VIBEONE_WEB_TOKEN` | Yes | None | Auth token for web login, HTTP API, and WebSocket |
-| `VIBEONE_HOST` | No | `127.0.0.1` | Bind host |
+| `VIBEONE_HOST` | No | `127.0.0.1` | Bind host (keep loopback) |
 | `VIBEONE_PORT` | No | `8765` | Bind port |
 | `VIBEONE_WORKDIR` | No | Repo root | Default workspace directory |
+| `VIBEONE_RELAY_URL` | No | None | E2EE Relay WebSocket/HTTPS URL for remote access |
 | `VIBEONE_VAPID_SUBJECT` | No | `mailto:admin@example.com` | Contact email for Web Push VAPID (valid domain required) |
 
 <details>
@@ -169,15 +148,18 @@ vibeone/
 ├── index.html              # Frontend entrypoint
 ├── manifest.json           # PWA manifest
 ├── sw.js                   # Service Worker (offline shell cache & Web Push)
-├── Caddyfile.example       # Caddy HTTPS reverse proxy example
 ├── requirements.txt        # Python dependencies
 ├── vibeone/
 │   ├── config.py           # Env vars, binary discovery & profile resolution
+│   ├── host_access.py      # Loopback-only & Relay-bridge access boundary
+│   ├── device_binding.py   # Host-to-Relay account binding & token storage
+│   ├── account_channel.py  # E2EE Relay v2 account channel handler
 │   ├── store.py            # SQLite persistence for sessions, items & metadata
-│   ├── passkey.py          # WebAuthn / Passkey biometric login
 │   ├── auth_flow.py        # In-browser CLI login flow manager
 │   ├── push.py             # VAPID Web Push manager
 │   ├── quota.py            # Account quota queries
+│   ├── collaboration/      # Multi-account Agent collaboration engine & routes
+│   ├── routes/             # Modular FastAPI routers (sessions, profiles, relay, ws, etc.)
 │   └── engines/
 │       ├── acp.py          # Antigravity ACP engine wrapper
 │       ├── codex.py        # OpenAI Codex App-Server engine wrapper
