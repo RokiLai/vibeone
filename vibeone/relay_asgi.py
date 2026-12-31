@@ -59,6 +59,7 @@ async def invoke_asgi_http(
         mark_relay_scope(scope)
 
     body_sent = False
+    response_done = asyncio.Event()
     status_code = 500
     resp_headers: Dict[str, str] = {}
     chunks = []
@@ -68,6 +69,7 @@ async def invoke_asgi_http(
         if not body_sent:
             body_sent = True
             return {"type": "http.request", "body": body, "more_body": False}
+        await response_done.wait()
         return {"type": "http.disconnect"}
 
     async def send(message: Dict[str, Any]) -> None:
@@ -81,8 +83,13 @@ async def invoke_asgi_http(
             chunk = message.get("body") or b""
             if chunk:
                 chunks.append(chunk)
+            if not message.get("more_body", False):
+                response_done.set()
 
-    await app(scope, receive, send)
+    try:
+        await app(scope, receive, send)
+    finally:
+        response_done.set()
     return status_code, resp_headers, b"".join(chunks)
 
 

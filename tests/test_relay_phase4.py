@@ -12,6 +12,8 @@ from typing import Any, Dict, List
 os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-master-token")
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import FileResponse
+from vibeone.relay_asgi import invoke_asgi_http
 from vibeone.relay_chunks import RpcRequestAssembler, split_rpc_response_frames
 from vibeone.relay_client import RelayBridgeClient
 from vibeone.relay_crypto import decrypt_frame, derive_session_key, encrypt_frame, generate_keypair
@@ -129,6 +131,71 @@ class RelayPhase4Test(unittest.IsolatedAsyncioTestCase):
             # Purge revoked clients removes them from SQLite
             self.assertEqual(store.purge_revoked_clients(), 1)
             self.assertEqual(bridge.list_clients(), [])
+
+    async def test_invoke_asgi_http_does_not_prematurely_disconnect_streaming_responses(self):
+        """Regression: Starlette 1.x BaseHTTPMiddleware cancels FileResponse if receive() returns disconnect early."""
+        app = FastAPI()
+
+        @app.middleware("http")
+        async def sec_headers(request: Request, call_next):
+            resp = await call_next(request)
+            resp.headers["X-Test"] = "1"
+            return resp
+
+        with tempfile.TemporaryDirectory(prefix="vibeone-asgi-") as tmp:
+            img_path = Path(tmp) / "sample.png"
+            payload = b"\x89PNG\r\n\x1a\n" + (b"ABCD1234" * 4096)
+            img_path.write_bytes(payload)
+
+            @app.get("/uploads/sample.png")
+            async def get_sample():
+                return FileResponse(img_path, media_type="image/png")
+
+            status, headers, body = await invoke_asgi_http(
+                app,
+                method="GET",
+                path="/uploads/sample.png",
+                relay_internal=True,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("content-type"), "image/png")
+            self.assertEqual(body, payload)
+
+        # Also simulate Starlette 1.x concurrent disconnect listener during response streaming
+        async def starlette1_style_app(scope, receive, send):
+            first = await receive()
+            assert first["type"] == "http.request"
+            cancelled = False
+
+            async def watch_disconnect():
+                nonlocal cancelled
+                msg = await receive()
+                if msg.get("type") == "http.disconnect":
+                    cancelled = True
+
+            watcher = asyncio.create_task(watch_disconnect())
+            try:
+                await send({
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [(b"content-type", b"image/png")],
+                })
+                await asyncio.sleep(0.01)
+                if not cancelled:
+                    await send({"type": "http.response.body", "body": b"FULL_PNG_BYTES", "more_body": False})
+                else:
+                    await send({"type": "http.response.body", "body": b"", "more_body": False})
+            finally:
+                await asyncio.wait_for(watcher, timeout=1.0)
+
+        status, _, body = await invoke_asgi_http(
+            starlette1_style_app,
+            method="GET",
+            path="/uploads/sim.png",
+            relay_internal=True,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"FULL_PNG_BYTES")
 
 
 if __name__ == "__main__":
