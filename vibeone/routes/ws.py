@@ -12,6 +12,20 @@ from starlette.websockets import WebSocketState
 
 from .. import config
 from ..approval_sync import sync_duplicate_permission
+from ..home_view import (
+    HOME_BLOCKED_WS_ACTIONS,
+    HOME_TOAST_WS_ACTIONS,
+    NAV_WS_ACTIONS,
+    VIEW_HOME,
+    VIEW_SESSION,
+    build_view_state,
+    get_ws_view,
+    handle_ws_switch_profile,
+    handle_ws_switch_session,
+    normalize_view_mode,
+    resolve_ws_initial_view,
+    set_ws_view,
+)
 from .telemetry import sanitize_trace_token
 
 logger = config.logger
@@ -39,13 +53,18 @@ def build_ws_router(
         manager.clients.add(ws)
         manager._client_visible[ws] = True
 
+        init_view_mode = normalize_view_mode(ws.query_params.get("view"))
+        is_new_ui = bool(init_view_mode)
+
         def _current_view():
-            prof, sid = manager.get_client_view(ws)
+            prof, sid, mode = get_ws_view(manager, ws)
             try:
                 mgr = manager.get_manager(prof)
             except Exception:
                 mgr = manager.active
-            return mgr, (sid or mgr.session_id)
+            if mode == VIEW_HOME or is_new_ui:
+                return mgr, (None if mode == VIEW_HOME else sid), mode
+            return mgr, (sid or mgr.session_id), VIEW_SESSION
 
         async def _send_json(payload_obj: Dict[str, Any]) -> bool:
             if getattr(ws, "client_state", WebSocketState.CONNECTED) != WebSocketState.CONNECTED or ws not in manager.clients:
@@ -85,53 +104,60 @@ def build_ws_router(
             action_started: float,
             mgr: Any,
             cur_sid: Any,
+            cur_mode: str,
             expected_view_seq: int,
         ) -> None:
             nonlocal previous_view
-            if action == "switch_profile":
-                target_profile = str(msg.get("profile") or "").strip()
-                target_sid = str(msg.get("session_id") or "").strip() or None
-                if target_profile:
-                    try:
-                        target_mgr, _ = await manager.ensure_profile_ready(target_profile)
-                        if ws_closed or expected_view_seq != view_seq:
-                            return
-                        if target_sid:
-                            try:
-                                target_sid = await target_mgr.switch_session(
-                                    target_sid,
-                                    broadcast_all=False,
-                                    current_sid=None,
-                                    exclude_ws=ws,
-                                )
-                            except Exception:
-                                target_sid = target_mgr.session_id
-                        else:
-                            target_sid = target_mgr.session_id
-                        if ws_closed or expected_view_seq != view_seq:
-                            return
-                        manager.set_client_view(ws, target_mgr.current_profile, target_sid)
-                        await _mark_read_if_visible(target_mgr, target_sid)
-                        if ws_closed or expected_view_seq != view_seq:
-                            return
-                        snapshot = target_mgr.get_snapshot(sid=target_sid)
-                        previous_view = None
-                        await _send_json({"type": "snapshot", "data": snapshot})
-                    except Exception as exc:
-                        telemetry_logger.warning(
-                            "ws_action_error action=%s trace=%s cid=%s page=%s sid=%s err=%s",
-                            action,
-                            trace_id,
-                            client_cid,
-                            client_page,
-                            cur_sid or "-",
-                            exc,
-                        )
-                        if not ws_closed and expected_view_seq == view_seq:
-                            if previous_view is not None:
-                                manager.set_client_view(ws, *previous_view)
-                                previous_view = None
-                            await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})
+
+            def _is_stale() -> bool:
+                return ws_closed or expected_view_seq != view_seq
+
+            def _log_err(exc: Exception) -> None:
+                telemetry_logger.warning(
+                    "ws_action_error action=%s trace=%s cid=%s page=%s sid=%s err=%s",
+                    action,
+                    trace_id,
+                    client_cid,
+                    client_page,
+                    cur_sid or "-",
+                    exc,
+                )
+
+            if action in HOME_BLOCKED_WS_ACTIONS and (cur_mode == VIEW_HOME or (is_new_ui and not cur_sid)):
+                if action in HOME_TOAST_WS_ACTIONS and not ws_closed:
+                    await _send_json(
+                        {"type": "toast", "data": {"level": "error", "message": "当前未打开会话，请先选择或新建会话"}}
+                    )
+                return
+
+            if action == "go_home":
+                target_profile = str(msg.get("profile") or "").strip() or mgr.current_profile
+                try:
+                    target_mgr, _ = await manager.ensure_profile_ready(target_profile)
+                    if _is_stale():
+                        return
+                    set_ws_view(manager, ws, target_mgr.current_profile, None, mode=VIEW_HOME)
+                    previous_view = None
+                    await _send_json(build_view_state(target_mgr.current_profile, reason="", mgr=target_mgr))
+                except Exception as exc:
+                    _log_err(exc)
+                    if not _is_stale():
+                        if previous_view is not None:
+                            set_ws_view(manager, ws, *previous_view)
+                            previous_view = None
+                        await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})
+            elif action == "switch_profile":
+                await handle_ws_switch_profile(
+                    manager,
+                    ws,
+                    msg,
+                    send_json=_send_json,
+                    mark_read_fn=_mark_read_if_visible,
+                    is_stale=_is_stale,
+                    get_previous_view=lambda: previous_view,
+                    clear_previous_view=lambda: _clear_previous_view(),
+                    on_error_log=_log_err,
+                )
             elif action == "prompt":
                 prompt_text = str(msg.get("text", "")).strip()
                 display_text = msg.get("display_text")
@@ -210,19 +236,26 @@ def build_ws_router(
                     await mgr.cancel_btw(btw_id)
             elif action in ("reset", "new_session"):
                 is_general_req = bool(msg.get("general"))
+                req_profile = str(msg.get("profile") or "").strip()
                 workdir = config.ensure_general_workdir() if is_general_req else msg.get("workdir")
                 if workdir and config.is_general_workdir(workdir):
                     workdir = config.ensure_general_workdir()
                 try:
+                    if req_profile and req_profile != mgr.current_profile:
+                        target_mgr, _ = await manager.ensure_profile_ready(req_profile)
+                        if _is_stale():
+                            return
+                        mgr = target_mgr
+                        cur_sid = None
                     new_sid = await mgr.reset_session(
                         workdir=workdir,
                         broadcast_all=False,
                         current_sid=cur_sid,
                         exclude_ws=ws,
                     )
-                    if ws_closed or expected_view_seq != view_seq:
+                    if _is_stale():
                         return
-                    manager.set_client_view(ws, mgr.current_profile, new_sid)
+                    set_ws_view(manager, ws, mgr.current_profile, new_sid, mode=VIEW_SESSION)
                     rt = mgr._runtimes.get(new_sid) if new_sid else None
                     dir_path = rt.workdir if rt else mgr.workdir
                     dir_name = Path(dir_path).name or dir_path
@@ -234,96 +267,38 @@ def build_ws_router(
                     )
                     await _send_json({"type": "toast", "data": {"level": "info", "message": toast_msg}})
                 except Exception as exc:
-                    if not ws_closed and expected_view_seq == view_seq:
+                    if not _is_stale():
                         await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})
             elif action == "switch_session":
+                await handle_ws_switch_session(
+                    manager,
+                    ws,
+                    mgr,
+                    cur_sid,
+                    msg,
+                    send_json=_send_json,
+                    mark_read_fn=_mark_read_if_visible,
+                    is_stale=_is_stale,
+                    on_error_log=_log_err,
+                )
+            elif action == "remove_session":
                 sid = str(msg.get("session_id", "")).strip()
-                workdir = msg.get("workdir")
-                title = msg.get("title")
                 req_profile = str(msg.get("profile") or "").strip()
                 if sid:
                     try:
-                        store_obj = getattr(manager, "store", None)
-                        stored_row = store_obj.get_session(sid) if store_obj is not None else None
-                        owner_profile = str((stored_row or {}).get("profile") or "").strip()
-                        target_profile = owner_profile or req_profile
-                        if target_profile and target_profile != mgr.current_profile:
-                            target_mgr, _ = await manager.ensure_profile_ready(target_profile)
-                            if ws_closed or expected_view_seq != view_seq:
-                                return
-                            mgr = target_mgr
-                            cur_sid = None
-                        if hasattr(mgr, "can_fast_switch_local") and mgr.can_fast_switch_local(sid):
-                            mgr._get_or_create_runtime(sid, workdir=workdir, title=title)
-                            if ws_closed or expected_view_seq != view_seq:
-                                return
-                            manager.set_client_view(ws, mgr.current_profile, sid)
-                            await _mark_read_if_visible(mgr, sid)
-                            await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=sid)})
-                            mgr.schedule_background_resume(
-                                sid,
-                                workdir=workdir,
-                                title=title,
-                                current_sid=cur_sid,
-                                exclude_ws=ws,
-                            )
-                        else:
-                            # Immediately detach this WS from the previous streaming session
-                            # so in-flight deltas from the old session stop arriving while loading.
-                            prev_prof_view, prev_sid_view = manager.get_client_view(ws)
-                            manager.set_client_view(ws, mgr.current_profile, sid)
-                            try:
-                                loaded_sid = await mgr.switch_session(
-                                    sid,
-                                    workdir=workdir,
-                                    title=title,
-                                    broadcast_all=False,
-                                    current_sid=cur_sid,
-                                    exclude_ws=ws,
-                                )
-                            except Exception:
-                                if not ws_closed and expected_view_seq == view_seq:
-                                    manager.set_client_view(ws, prev_prof_view, prev_sid_view)
-                                raise
-                            if ws_closed or expected_view_seq != view_seq:
-                                return
-                            manager.set_client_view(ws, mgr.current_profile, loaded_sid)
-                            await _mark_read_if_visible(mgr, loaded_sid)
-                            await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=loaded_sid)})
-                    except Exception as exc:
-                        telemetry_logger.warning(
-                            "ws_action_error action=%s trace=%s cid=%s page=%s sid=%s err=%s",
-                            action,
-                            trace_id,
-                            client_cid,
-                            client_page,
-                            cur_sid or "-",
-                            exc,
-                        )
-                        if not ws_closed and expected_view_seq == view_seq:
-                            await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})
-            elif action == "remove_session":
-                sid = str(msg.get("session_id", "")).strip()
-                if sid:
-                    try:
-                        await mgr.remove_session(sid)
+                        target_mgr = manager.get_manager(req_profile) if req_profile else mgr
+                        await target_mgr.remove_session(sid)
                         await _send_json({"type": "toast", "data": {"level": "info", "message": "已从侧边栏移除该会话"}})
                     except Exception as exc:
-                        telemetry_logger.warning(
-                            "ws_action_error action=%s trace=%s cid=%s page=%s sid=%s err=%s",
-                            action,
-                            trace_id,
-                            client_cid,
-                            client_page,
-                            cur_sid or "-",
-                            exc,
-                        )
+                        _log_err(exc)
                         await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})
             elif action == "remove_workdir":
                 workdir = str(msg.get("workdir", "")).strip()
+                req_profile = str(msg.get("profile") or "").strip()
                 if workdir:
                     try:
-                        res = await mgr.remove_workdir(workdir)
+                        target_mgr = manager.get_manager(req_profile) if req_profile else mgr
+                        res = await target_mgr.remove_workdir(workdir)
                         dir_name = Path(workdir).name or workdir
                         await _send_json(
                             {
@@ -332,15 +307,7 @@ def build_ws_router(
                             }
                         )
                     except Exception as exc:
-                        telemetry_logger.warning(
-                            "ws_action_error action=%s trace=%s cid=%s page=%s sid=%s err=%s",
-                            action,
-                            trace_id,
-                            client_cid,
-                            client_page,
-                            cur_sid or "-",
-                            exc,
-                        )
+                        _log_err(exc)
                         await _send_json({"type": "toast", "data": {"level": "error", "message": str(exc)}})
             elif action == "set_mode":
                 mode_id = str(msg.get("mode_id", "")).strip()
@@ -389,37 +356,24 @@ def build_ws_router(
                         dur_ms,
                     )
 
+        def _clear_previous_view() -> None:
+            nonlocal previous_view
+            previous_view = None
+
         try:
             init_profile = str(ws.query_params.get("profile") or "").strip()
             init_session = str(ws.query_params.get("session") or "").strip() or None
             client_cid = sanitize_trace_token(ws.query_params.get("cid")) or "-"
             client_page = sanitize_trace_token(ws.query_params.get("page_id")) or "-"
-            mgr = manager.active
-            if init_profile and init_profile != mgr.current_profile:
-                try:
-                    mgr, _ = await manager.ensure_profile_ready(init_profile)
-                except Exception as exc:
-                    logger.warning("WS init profile %s failed (%s), falling back to %s", init_profile, exc, manager.current_profile)
-                    mgr = manager.active
-            view_sid = mgr.session_id
-            if init_session:
-                if init_session == mgr.session_id:
-                    view_sid = init_session
-                else:
-                    try:
-                        view_sid = await mgr.switch_session(
-                            init_session,
-                            broadcast_all=False,
-                            current_sid=None,
-                            exclude_ws=ws,
-                        )
-                    except Exception as exc:
-                        logger.warning("WS init session %s failed (%s), falling back to %s", init_session, exc, mgr.session_id)
-                        view_sid = mgr.session_id
-            manager.set_client_view(ws, mgr.current_profile, view_sid)
-            await _mark_read_if_visible(mgr, view_sid)
-
-            if not await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=view_sid)}):
+            if not await resolve_ws_initial_view(
+                manager,
+                ws,
+                init_profile=init_profile,
+                init_session=init_session,
+                init_view=init_view_mode,
+                send_json=_send_json,
+                mark_read_fn=_mark_read_if_visible,
+            ):
                 return
 
             while True:
@@ -438,13 +392,13 @@ def build_ws_router(
                 action = msg.get("type")
                 trace_id = sanitize_trace_token(msg.get("trace_id")) or "-"
                 action_started = time.perf_counter()
-                if action in ("switch_profile", "reset", "new_session", "switch_session"):
+                if action in NAV_WS_ACTIONS:
                     view_seq += 1
                     # Supersede a pending switch without adopting its temporary view.
                     if previous_view is not None:
-                        manager.set_client_view(ws, *previous_view)
+                        set_ws_view(manager, ws, *previous_view)
                         previous_view = None
-                mgr, cur_sid = _current_view()
+                mgr, cur_sid, cur_mode = _current_view()
                 if action == "ping":
                     manager.clients.add(ws)
                     if not await _send_json({"type": "pong"}):
@@ -453,19 +407,54 @@ def build_ws_router(
                     manager.clients.add(ws)
                     is_vis = bool(msg.get("visible", True))
                     manager._client_visible[ws] = is_vis
-                    if is_vis:
+                    if is_vis and cur_mode != VIEW_HOME and cur_sid:
                         await _mark_read_if_visible(mgr, cur_sid)
                 elif action == "request_snapshot":
                     manager.clients.add(ws)
-                    if not await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=cur_sid)}):
+                    if cur_mode == VIEW_HOME:
+                        if not await _send_json(build_view_state(mgr.current_profile, reason="", mgr=mgr)):
+                            break
+                    elif is_new_ui and not cur_sid:
+                        if not await _send_json(build_view_state(mgr.current_profile, reason="invalid", mgr=mgr)):
+                            break
+                    elif not await _send_json({"type": "snapshot", "data": mgr.get_snapshot(sid=cur_sid)}):
                         break
+                elif action == "go_home":
+                    manager.clients.add(ws)
+                    req_profile = str(msg.get("profile") or "").strip()
+                    if not req_profile or req_profile == mgr.current_profile:
+                        set_ws_view(manager, ws, mgr.current_profile, None, mode=VIEW_HOME)
+                        if not await _send_json(build_view_state(mgr.current_profile, reason="", mgr=mgr)):
+                            break
+                    else:
+                        previous_view = get_ws_view(manager, ws)
+                        set_ws_view(manager, ws, req_profile, None, mode=VIEW_HOME)
+                        _spawn_action(
+                            _handle_action(
+                                action="go_home",
+                                msg=msg,
+                                trace_id=trace_id,
+                                action_started=action_started,
+                                mgr=mgr,
+                                cur_sid=None,
+                                cur_mode=VIEW_HOME,
+                                expected_view_seq=view_seq,
+                            )
+                        )
                 elif action:
                     if action == "switch_profile":
                         profile = str(msg.get("profile") or "").strip()
+                        req_view = normalize_view_mode(msg.get("view"))
                         if profile:
                             # Stop old-session broadcasts before the readiness task runs.
-                            previous_view = manager.get_client_view(ws)
-                            manager.set_client_view(ws, profile, None)
+                            previous_view = get_ws_view(manager, ws)
+                            set_ws_view(
+                                manager,
+                                ws,
+                                profile,
+                                None,
+                                mode=(VIEW_HOME if req_view == VIEW_HOME else VIEW_SESSION),
+                            )
                     _spawn_action(
                         _handle_action(
                             action=str(action),
@@ -474,6 +463,7 @@ def build_ws_router(
                             action_started=action_started,
                             mgr=mgr,
                             cur_sid=cur_sid,
+                            cur_mode=cur_mode,
                             expected_view_seq=view_seq,
                         )
                     )

@@ -183,29 +183,6 @@
         }
       });
     }
-    const btnBrandReload = $('btn-brand-reload');
-    if (btnBrandReload) {
-      btnBrandReload.addEventListener('click', async () => {
-        btnBrandReload.disabled = true;
-        btnBrandReload.classList.add('opacity-60');
-        try {
-          if (els.sidebar && !els.sidebar.classList.contains('-translate-x-full')) {
-            sessionStorage.setItem('vibeone_reopen_sidebar', '1');
-          }
-          if ('caches' in window && navigator.onLine !== false) {
-            const keys = await caches.keys();
-            await Promise.all(
-              keys.map((k) => caches.open(k).then((c) => c.delete('/')).catch(() => {}))
-            );
-          }
-          if ('serviceWorker' in navigator) {
-            const reg = await navigator.serviceWorker.getRegistration();
-            if (reg) await Promise.race([reg.update(), new Promise((r) => setTimeout(r, 500))]);
-          }
-        } catch (_) {}
-        window.location.reload();
-      });
-    }
     try {
       if (sessionStorage.getItem('vibeone_reopen_sidebar') === '1') {
         sessionStorage.removeItem('vibeone_reopen_sidebar');

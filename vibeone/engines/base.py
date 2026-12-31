@@ -171,7 +171,7 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin, EngineUnr
         if isinstance(m, dict) and self.current_profile in m:
             return m[self.current_profile] or None
         if self.current_profile == config.DEFAULT_AGY_PROFILE:
-            return self.store.get_meta("active_session_id")
+            return self.store.get_meta("active_session_id") or None
         return None
 
     def _set_profile_session_id(self, sid: Optional[str]) -> None:
@@ -183,8 +183,8 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin, EngineUnr
         else:
             m.pop(self.current_profile, None)
         self.store.set_meta("active_sessions_by_profile", m)
-        if self.current_profile == config.DEFAULT_AGY_PROFILE and sid:
-            self.store.set_meta("active_session_id", sid)
+        if self.current_profile == config.DEFAULT_AGY_PROFILE:
+            self.store.set_meta("active_session_id", sid or "")
 
     def _get_profile_workdir(self) -> Optional[str]:
         m = self.store.get_meta("active_workdirs_by_profile", {})

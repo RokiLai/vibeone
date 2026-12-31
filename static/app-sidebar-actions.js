@@ -217,7 +217,7 @@
       const ids = Array.from(new Set((sessionIds || []).filter(Boolean)));
       if (!ids.length || state.batchBusy) return;
       const includesCurrent = ids.includes(state.currentSessionId);
-      const curHint = includesCurrent ? '（包含当前会话，将自动切换到其他会话）' : '';
+      const curHint = includesCurrent ? '（包含当前会话，将返回首页）' : '';
       if (ids.length >= 5 || includesCurrent) {
         if (!confirm(`确定归档「${dirName}」下的 ${ids.length} 条会话吗？${curHint}\n（记录会完整保留，随时可在「设置 → 已归档会话」中查看或恢复）`)) {
           return;
@@ -237,11 +237,9 @@
           return;
         }
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          showToast(data.detail || '归档会话失败', true);
-          return;
-        }
+        if (!res.ok) { showToast(data.detail || '归档会话失败', true); return; }
         exitBatchArchiveMode();
+        if (typeof onLocalSessionsArchived === 'function') onLocalSessionsArchived(ids);
         await loadSidebarSessions(true);
         showToast(`已归档 ${data.archived_count || ids.length} 条会话，可在「设置 → 已归档会话」中恢复`);
       } catch (_) {
@@ -274,6 +272,7 @@
           return;
         }
         exitBatchArchiveMode();
+        if (typeof onLocalSessionsArchived === 'function') onLocalSessionsArchived(ids);
         await loadSidebarSessions(true);
         const count = data.unarchived_count || ids.length;
         showToast(ids.length === 1 ? `已恢复会话「${label}」` : `已恢复 ${count} 条会话`);
@@ -305,7 +304,7 @@
         }
         state.sessionsCache = (state.sessionsCache || []).filter((s) => s.session_id !== sessionId);
         state.archivedSessionsCache = (state.archivedSessionsCache || []).filter((s) => s.session_id !== sessionId);
-        renderSidebarSessions();
+        if (typeof onLocalSessionRemoved === 'function') onLocalSessionRemoved(sessionId); else renderSidebarSessions();
         showToast(`已移除会话「${title}」`);
       } catch (_) {
         showToast('移除会话失败', true);
@@ -333,7 +332,7 @@
         }
         const targetKey = normalizeDirKey(cwd);
         state.sessionsCache = (state.sessionsCache || []).filter((s) => normalizeDirKey(s.cwd) !== targetKey);
-        renderSidebarSessions();
+        if (typeof onLocalWorkdirRemoved === 'function') onLocalWorkdirRemoved(cwd); else renderSidebarSessions();
         showToast(`已移除目录「${dirName}」`);
       } catch (_) {
         showToast('移除目录失败', true);
@@ -380,7 +379,8 @@
         try {
           const qs = new URLSearchParams();
           if (reqProfile) qs.set('profile', reqProfile);
-          if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
+          if (state.viewMode === 'home') qs.set('view', 'home');
+          else if (state.currentSessionId) qs.set('session_id', state.currentSessionId);
           if (forceRefresh) qs.set('refresh', '1');
           if (state.showCollaborationChildren) qs.set('include_children', '1');
           const url = qs.toString() ? `/api/sessions?${qs.toString()}` : '/api/sessions';

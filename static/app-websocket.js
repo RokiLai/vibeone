@@ -102,6 +102,11 @@
       if (state.ws && state.ws.readyState === WebSocket.OPEN) {
         try {
           state.ws.send(JSON.stringify(payload));
+          if (obj && typeof obj === 'object' && typeof markPendingSessionOpen === 'function') {
+            if (obj.type === 'switch_session' && obj.session_id) markPendingSessionOpen(obj.session_id);
+            else if (obj.type === 'new_session') markPendingSessionOpen('');
+            else if (obj.type === 'switch_profile' && obj.view === 'session' && obj.session_id) markPendingSessionOpen(obj.session_id, obj.profile || '');
+          }
           return true;
         } catch (_) {
           forceReconnectWs('send_error');
@@ -116,16 +121,12 @@
     const VIEW_STORAGE_KEY = 'vibeone_client_view_v1';
 
     function readSavedView() {
+      if (typeof readTabViewState === 'function') return readTabViewState();
       for (const store of [window.sessionStorage, window.localStorage]) {
         try {
-          const raw = store?.getItem(VIEW_STORAGE_KEY);
-          if (!raw) continue;
-          const obj = JSON.parse(raw);
+          const obj = JSON.parse(store?.getItem(VIEW_STORAGE_KEY) || 'null');
           if (obj && typeof obj === 'object' && (obj.profile || obj.session_id)) {
-            return {
-              profile: typeof obj.profile === 'string' ? obj.profile : '',
-              session_id: typeof obj.session_id === 'string' ? obj.session_id : '',
-            };
+            return { profile: String(obj.profile || ''), session_id: String(obj.session_id || '') };
           }
         } catch (_) {}
       }
@@ -133,11 +134,9 @@
     }
 
     function persistCurrentView() {
+      if (typeof persistTabViewState === 'function') { persistTabViewState(); return; }
       if (!state.currentProfile && !state.currentSessionId) return;
-      const payload = JSON.stringify({
-        profile: state.currentProfile || '',
-        session_id: state.currentSessionId || '',
-      });
+      const payload = JSON.stringify({ profile: state.currentProfile || '', session_id: state.currentSessionId || '' });
       try { window.sessionStorage?.setItem(VIEW_STORAGE_KEY, payload); } catch (_) {}
       try { window.localStorage?.setItem(VIEW_STORAGE_KEY, payload); } catch (_) {}
     }
@@ -151,12 +150,12 @@
       state.reconnectTimer = null;
       clearWsTimers();
 
-      const saved = readSavedView();
-      const wsParams = new URLSearchParams();
-      const targetProfile = state.currentProfile || saved.profile;
-      const targetSession = state.currentSessionId || saved.session_id;
-      if (targetProfile) wsParams.set('profile', targetProfile);
-      if (targetSession) wsParams.set('session', targetSession);
+      const conn = typeof buildWsConnectParams === 'function' ? buildWsConnectParams() : (() => {
+        const s = readSavedView(), p = new URLSearchParams(), tp = state.currentProfile || s.profile, ts = state.currentSessionId || s.session_id;
+        p.set('view', ts ? 'session' : 'home'); if (tp) p.set('profile', tp); if (ts) p.set('session', ts);
+        return { wsParams: p, targetProfile: tp, targetSession: ts };
+      })();
+      const { wsParams, targetProfile, targetSession } = conn;
       if (typeof VibeTelemetry !== 'undefined') {
         wsParams.set('cid', VibeTelemetry.getClientId());
         wsParams.set('page_id', VibeTelemetry.getPageId());
@@ -214,15 +213,16 @@
           VibeTelemetry.noteWsMessage();
         }
 
-        const forCurView = () => (typeof isWsEventForCurrentView === 'function' ? isWsEventForCurrentView(msg) : !(state.switchingToSessionId || state.switchingToProfile));
-        if (msg.type === 'pong') {
-          return;
-        } else if (msg.type === 'snapshot') {
+        const forCurView = () => (state.viewMode !== 'home' && state.switchingToView !== 'home') && (typeof isWsEventForCurrentView === 'function' ? isWsEventForCurrentView(msg) : !(state.switchingToSessionId || state.switchingToProfile));
+        if (msg.type === 'pong') { return; }
+        else if (msg.type === 'view_state') { if (typeof handleWsViewState === 'function') handleWsViewState(msg.data || {}); }
+        else if (msg.type === 'snapshot') {
           const snapStarted = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const snap = msg.data || {};
-          if (typeof isStaleSwitchSnapshot === 'function' && isStaleSwitchSnapshot(snap)) return;
-          state.switchingToSessionId = '';
-          state.switchingToProfile = '';
+          if (typeof shouldIgnoreSnapshotForHome === 'function' ? shouldIgnoreSnapshotForHome(snap) : (typeof isStaleSwitchSnapshot === 'function' && isStaleSwitchSnapshot(snap))) return;
+          state.switchingToSessionId = ''; state.switchingToProfile = ''; state.switchingToView = ''; state.pendingSessionOpen = false;
+          if (typeof enterSessionView === 'function') enterSessionView();
+          else state.viewMode = 'session';
           const prevSid = state.currentSessionId;
           const prevProfile = state.currentProfile;
           applyStatus(snap);
@@ -316,6 +316,7 @@
           if (!forCurView()) return;
           if (typeof setQueuedPromptsForSession === 'function') setQueuedPromptsForSession(msg.data, msg.profile || state.currentProfile, msg.session_id || state.currentSessionId);
         } else if (msg.type === 'status') {
+          if (state.viewMode === 'home') { if (typeof applyHomeGlobalStatus === 'function') applyHomeGlobalStatus(msg.data); return; }
           if (!forCurView()) return;
           applyStatus(msg.data);
         } else if (msg.type === 'sessions_changed') {
@@ -386,7 +387,7 @@
         } else if (msg.type === 'btw_done') {
           finishBtwCard(msg.data?.btw_id, msg.data?.text || '', msg.data?.error || '');
         } else if (msg.type === 'toast') {
-          if (msg.data?.level === 'error') { state.switchingToSessionId = ''; state.switchingToProfile = ''; }
+          if (msg.data?.level === 'error') { state.switchingToSessionId = ''; state.switchingToProfile = ''; state.switchingToView = ''; state.pendingSessionOpen = false; }
           showToast(msg.data?.message || '', msg.data?.level === 'error');
         }
       };
@@ -397,7 +398,7 @@
 
       ws.onclose = (ev) => {
         if (state.ws !== ws) return;
-        state.switchingToSessionId = ''; state.switchingToProfile = '';
+        state.switchingToSessionId = ''; state.switchingToProfile = ''; state.switchingToView = ''; state.pendingSessionOpen = false;
         clearWsTimers();
         state.ws = null;
         els.connDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
@@ -430,6 +431,7 @@
     let _lastSnapshotSyncAt = 0;
     function requestSnapshotSync(force = false) {
       if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+      if (state.viewMode === 'home' && !state.pendingSessionOpen && !state.switchingToSessionId) return;
       const now = Date.now();
       if (!force && now - _lastSnapshotSyncAt < 800) return;
       _lastSnapshotSyncAt = now;

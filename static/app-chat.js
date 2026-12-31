@@ -182,6 +182,13 @@
     function _clearChatListNodes() {
       els.chatList.querySelectorAll('[data-item-id], [data-ephemeral-card], [data-btw-id], details.process-group, #load-older-bar, #session-switch-placeholder').forEach((el) => el.remove());
     }
+    function resetChatCanvasForHome() {
+      _resetChatViewTransientState();
+      state.items = []; state.itemsById.clear(); state.totalItems = 0; state.itemsOffset = 0; state.hasMoreItems = false; state.loadingOlderItems = false;
+      _clearChatListNodes();
+      if (els.emptyState) els.emptyState.classList.add('hidden');
+      if (els.btnScrollBottom) els.btnScrollBottom.classList.add('hidden');
+    }
 
     function restoreCachedSessionView(profile, sessionId) {
       const key = _sessionCacheKey(profile, sessionId);

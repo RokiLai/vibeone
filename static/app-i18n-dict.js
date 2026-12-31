@@ -492,9 +492,8 @@ window.__VIBEONE_ZH_TO_EN = {
         '生成绑定链接失败': 'Failed to generate bind link',
         '登录会话已失效（服务可能已重启），请点击重试重新发起登录。': 'Sign-in session expired (server may have restarted). Click Retry to start again.',
         '获取登录状态连续失败，请点击重试重新发起登录。': 'Failed to check sign-in status repeatedly. Click Retry to start again.',
-        '正在生成图片...': 'Generating image...',
-        '图片生成失败': 'Image generation failed',
-        '生成的图片': 'Generated image',
-        '[已生成图片]': '[Generated image]',
+        '正在生成图片...': 'Generating image...', '图片生成失败': 'Image generation failed', '生成的图片': 'Generated image', '[已生成图片]': '[Generated image]',
+        '首页': 'Home', '返回首页': 'Back to Home', '选择项目目录': 'Choose Project Folder', '查看已有会话': 'View Existing Sessions',
+        '选择项目目录或直接开始通用对话': 'Choose a project folder or start a general chat', '目标会话不存在或已不可用': 'Target session does not exist or is unavailable', '当前会话已被移除': 'Current session was removed', '（包含当前会话，将返回首页）': ' (Includes active session; will return to Home)',
       };
 

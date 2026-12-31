@@ -6,6 +6,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import config
+from ..home_view import is_view_home
 from ..muse_outbound import resolve_inline_attachments, write_outbound_attachments
 from ..muse_store import (
     MAX_HISTORY_ITEMS,
@@ -305,6 +306,8 @@ class MuseCallbacksMixin:
                 continue
             view = self._client_views.get(ws) if self._client_views else None
             if view and view.get("profile") == self.current_profile:
+                if is_view_home(view):
+                    continue
                 if not view.get("session_id") or view.get("session_id") == sid:
                     return True
         return False

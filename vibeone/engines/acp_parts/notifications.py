@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...home_view import is_view_home
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -47,12 +48,15 @@ class ACPNotificationsMixin:
             if sid and sid != self.session_id:
                 return []
             return list(self.clients)
-        target_sid = sid or self.session_id
+        target_sid = str(sid or "").strip() or self.session_id
+        if not target_sid:
+            return []
         return [
             ws
             for ws in list(self.clients)
             if (self._client_views.get(ws) or {}).get("profile") == self.current_profile
-            and (not target_sid or (self._client_views.get(ws) or {}).get("session_id") == target_sid)
+            and not is_view_home(self._client_views.get(ws))
+            and (self._client_views.get(ws) or {}).get("session_id") == target_sid
         ]
 
     def _clients_not_viewing_session(self, sid: str) -> List[WebSocket]:
@@ -64,6 +68,7 @@ class ACPNotificationsMixin:
             ws
             for ws in list(self.clients)
             if (self._client_views.get(ws) or {}).get("profile") != self.current_profile
+            or is_view_home(self._client_views.get(ws))
             or (self._client_views.get(ws) or {}).get("session_id") != sid
         ]
 
@@ -74,7 +79,12 @@ class ACPNotificationsMixin:
         if self._client_views is not None:
             for ws in list(self.clients):
                 view = self._client_views.get(ws)
-                if view and view.get("profile") == self.current_profile and view.get("session_id"):
+                if (
+                    view
+                    and view.get("profile") == self.current_profile
+                    and not is_view_home(view)
+                    and view.get("session_id")
+                ):
                     sids.add(str(view["session_id"]))
         return sids
 
@@ -189,6 +199,8 @@ class ACPNotificationsMixin:
     async def _emit_btw_event(self, btw_ctx: Dict[str, Any], payload: Dict[str, Any]) -> None:
         origin_ws = btw_ctx.get("origin_ws")
         if origin_ws is not None:
+            if self._client_views is not None and is_view_home(self._client_views.get(origin_ws)):
+                return
             await self.broadcast(payload, targets=[origin_ws])
         else:
             await self.broadcast(payload, sid=btw_ctx.get("source_sid") or None)

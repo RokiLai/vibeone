@@ -29,7 +29,7 @@
 
       function top() {
         let nav = document.getElementById('collab-links');
-        if (!parent || !group.length) { nav?.remove(); return; }
+        if (state.viewMode === 'home' || !state.currentSessionId || !parent || !group.length) { nav?.remove(); return; }
         const root = {agent: parent.profile, session_id: parent.session_id, title: parent.title, task_id: 'parent'};
         if (root.session_id === state.currentSessionId) { nav?.remove(); return; }
         if (!nav) {
@@ -139,7 +139,7 @@
         document.querySelectorAll('.cl-card').forEach(n => n.remove());
         let bar = document.getElementById('collab-live-bar');
         const composer = document.getElementById('composer-card');
-        if (!composer || key !== _collabSessionKey() || parent?.session_id !== state.currentSessionId) {
+        if (state.viewMode === 'home' || !state.currentSessionId || !composer || key !== _collabSessionKey() || parent?.session_id !== state.currentSessionId) {
           bar?.remove();
           return;
         }

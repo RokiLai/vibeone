@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...home_view import build_home_status_payload, is_session_bound_event, is_view_home
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -354,6 +355,9 @@ class ACPSnapshotsMixin:
             },
         }
 
+    def _build_home_status_payload(self) -> Dict[str, Any]:
+        return build_home_status_payload(self)
+
     async def broadcast_status(self) -> None:
         from ...relay_push import schedule_relay_device_summary
         schedule_relay_device_summary()
@@ -361,11 +365,18 @@ class ACPSnapshotsMixin:
             await self.broadcast(self._build_status_payload(self.session_id))
             return
         groups: Dict[Optional[str], List[WebSocket]] = {}
+        home_targets: List[WebSocket] = []
         for ws in self._clients_for_profile():
-            csid = (self._client_views.get(ws) or {}).get("session_id")
+            view = self._client_views.get(ws)
+            if is_view_home(view):
+                home_targets.append(ws)
+                continue
+            csid = (view or {}).get("session_id")
             groups.setdefault(csid, []).append(ws)
         for csid, targets in groups.items():
             await self.broadcast(self._build_status_payload(csid), targets=targets)
+        if home_targets:
+            await self.broadcast(self._build_home_status_payload(), targets=home_targets)
 
     async def broadcast(
         self,
@@ -380,6 +391,16 @@ class ACPSnapshotsMixin:
             recipients = self._clients_for_session(sid)
         else:
             recipients = self._clients_for_profile()
+            if (
+                self._client_views is not None
+                and isinstance(event, dict)
+                and is_session_bound_event(event.get("type"))
+            ):
+                recipients = [
+                    ws
+                    for ws in recipients
+                    if not is_view_home(self._client_views.get(ws))
+                ]
         if not recipients:
             return
         wire_event = event

@@ -19,6 +19,11 @@ from fastapi import WebSocket
 
 from ... import config, quota
 from ...handoff import delete_pending_handoff
+from ...home_view import (
+    collect_affected_session_clients,
+    notify_clients_removed,
+    pick_fallback_workdir_after_remove,
+)
 from ..base import SessionRuntime
 from .modes import AGY_FULL_ACCESS_MODE_ID
 
@@ -51,49 +56,38 @@ class ACPSessionOpsMixin:
             if self.clear_sessions_unread(target_set):
                 await self.broadcast_unread_update()
 
-            affected_clients: List[WebSocket] = []
             if self._client_views is not None:
-                for cws in self._clients_for_profile():
-                    csid = (self._client_views.get(cws) or {}).get("session_id")
-                    if csid and csid in target_set:
-                        affected_clients.append(cws)
-
-            if was_current or affected_clients:
-                await self.start()
                 if was_current:
                     self.session_id = None
-                    remaining = [
-                        s for s in await self.list_sessions(include_archived=False)
-                        if s["session_id"] not in target_set
-                    ]
-                    same_dir = [s for s in remaining if self._same_dir(s.get("cwd", ""), prev_workdir)]
-                    other_dir = [s for s in remaining if not self._same_dir(s.get("cwd", ""), prev_workdir)]
-                    switched = False
-                    for cand in same_dir + other_dir:
-                        cand_cwd = cand["cwd"] if cand.get("cwd") and os.path.isdir(cand["cwd"]) else prev_workdir
-                        try:
-                            await self._activate_existing_session_unlocked(
-                                cand["session_id"],
-                                cand_cwd,
-                                cand.get("title"),
-                                target_updated_at=cand.get("updated_at"),
-                            )
-                            switched = True
-                            break
-                        except Exception as exc:
-                            logger.warning("Fallback switch after archive to %s failed: %s", cand["session_id"], exc)
-                    if not switched:
-                        await self._create_new_session(clear_history=True, workdir=prev_workdir)
-                if self._client_views is not None:
-                    for cws in affected_clients:
-                        self._client_views[cws] = {"profile": self.current_profile, "session_id": self.session_id}
-                    if affected_clients:
-                        await self.broadcast(
-                            {"type": "snapshot", "data": self.get_snapshot(sid=self.session_id)},
-                            targets=affected_clients,
+                    self._set_profile_session_id(None)
+                affected_clients = collect_affected_session_clients(self, target_set)
+                await notify_clients_removed(self, affected_clients, fallback_was_current=False)
+            elif was_current:
+                await self.start()
+                self.session_id = None
+                remaining = [
+                    s for s in await self.list_sessions(include_archived=False)
+                    if s["session_id"] not in target_set
+                ]
+                same_dir = [s for s in remaining if self._same_dir(s.get("cwd", ""), prev_workdir)]
+                other_dir = [s for s in remaining if not self._same_dir(s.get("cwd", ""), prev_workdir)]
+                switched = False
+                for cand in same_dir + other_dir:
+                    cand_cwd = cand["cwd"] if cand.get("cwd") and os.path.isdir(cand["cwd"]) else prev_workdir
+                    try:
+                        await self._activate_existing_session_unlocked(
+                            cand["session_id"],
+                            cand_cwd,
+                            cand.get("title"),
+                            target_updated_at=cand.get("updated_at"),
                         )
-                elif was_current:
-                    await self.broadcast({"type": "snapshot", "data": self.get_snapshot()})
+                        switched = True
+                        break
+                    except Exception as exc:
+                        logger.warning("Fallback switch after archive to %s failed: %s", cand["session_id"], exc)
+                if not switched:
+                    await self._create_new_session(clear_history=True, workdir=prev_workdir)
+                await self.broadcast({"type": "snapshot", "data": self.get_snapshot()})
 
             await self.broadcast({"type": "sessions_changed"})
             logger.info("Archived %d session(s) (was_current=%s)", len(target_sids), was_current)
@@ -153,39 +147,12 @@ class ACPSessionOpsMixin:
             # Best-effort ACP close for both current and background sessions
             await self._close_background_session(sid)
 
-            affected_clients = self._clients_for_session(sid) if self._client_views is not None else []
-            if was_current or affected_clients:
-                await self.start()
-                if was_current:
-                    self.session_id = None
-                    remaining = [s for s in await self.list_sessions() if s["session_id"] != sid]
-                    switched = False
-                    for cand in remaining:
-                        cand_cwd = cand["cwd"] if cand.get("cwd") and os.path.isdir(cand["cwd"]) else self.workdir
-                        try:
-                            await self._activate_existing_session_unlocked(
-                                cand["session_id"],
-                                cand_cwd,
-                                cand.get("title"),
-                                target_updated_at=cand.get("updated_at"),
-                            )
-                            switched = True
-                            break
-                        except Exception as exc:
-                            logger.warning("Fallback switch to %s failed: %s", cand["session_id"], exc)
-                    if not switched:
-                        await self._create_new_session(clear_history=True)
-                if self._client_views is not None:
-                    for cws in affected_clients:
-                        self._client_views[cws] = {"profile": self.current_profile, "session_id": self.session_id}
-                    if affected_clients:
-                        await self.broadcast(
-                            {"type": "snapshot", "data": self.get_snapshot(sid=self.session_id)},
-                            targets=affected_clients,
-                        )
-                elif was_current:
-                    await self.broadcast({"type": "snapshot", "data": self.get_snapshot()})
+            if was_current:
+                self.session_id = None
+                self._set_profile_session_id(None)
 
+            affected_clients = collect_affected_session_clients(self, {sid})
+            await notify_clients_removed(self, affected_clients, fallback_was_current=was_current)
             await self.broadcast({"type": "sessions_changed"})
             logger.info("Removed session from sidebar: %s (was_current=%s)", sid, was_current)
             return {
@@ -208,6 +175,9 @@ class ACPSessionOpsMixin:
                 for s in all_sessions
                 if self._same_dir(s.get("cwd", ""), raw)
             }
+            for rsid, rrt in list(self._runtimes.items()):
+                if rrt and self._same_dir(rrt.workdir, raw):
+                    matching_sids.add(rsid)
             was_current_dir = self._same_dir(self.workdir, raw) or (
                 bool(self.session_id) and self.session_id in matching_sids
             )
@@ -227,23 +197,29 @@ class ACPSessionOpsMixin:
                 await self.broadcast_unread_update()
             self._forget_workdir(raw)
 
-            affected_clients: List[WebSocket] = []
             if self._client_views is not None:
-                for cws in self._clients_for_profile():
-                    csid = (self._client_views.get(cws) or {}).get("session_id")
-                    if csid and csid in matching_sids:
-                        affected_clients.append(cws)
-            if was_current_dir or affected_clients:
-                await self.start()
                 if was_current_dir:
                     self.session_id = None
-                    remaining = [
-                        s for s in all_sessions
-                        if s["session_id"] not in matching_sids and not self._same_dir(s.get("cwd", ""), raw)
-                    ]
-                    switched = False
+                    self._set_profile_session_id(None)
+                    if self._same_dir(self.workdir, raw):
+                        self.workdir = pick_fallback_workdir_after_remove(self, raw)
+                        self._set_profile_workdir(self.workdir)
+                affected_clients = collect_affected_session_clients(
+                    self, matching_sids, removed_workdir=raw
+                )
+                await notify_clients_removed(self, affected_clients, fallback_was_current=False)
+            elif was_current_dir:
+                self.session_id = None
+                self._set_profile_session_id(None)
+                remaining = [
+                    s for s in all_sessions
+                    if s["session_id"] not in matching_sids and not self._same_dir(s.get("cwd", ""), raw)
+                ]
+                switched = False
+                if remaining:
+                    await self.start()
                     for cand in remaining:
-                        cand_cwd = cand["cwd"]
+                        cand_cwd = cand.get("cwd")
                         if not cand_cwd or not os.path.isdir(cand_cwd):
                             continue
                         try:
@@ -257,20 +233,13 @@ class ACPSessionOpsMixin:
                             break
                         except Exception as exc:
                             logger.warning("Fallback switch to %s failed: %s", cand["session_id"], exc)
-                    if not switched:
-                        fallback_dir = config.VIBEONE_WORKDIR if not self._same_dir(config.VIBEONE_WORKDIR, raw) and os.path.isdir(config.VIBEONE_WORKDIR) else os.path.expanduser("~")
-                        await self._create_new_session(clear_history=True, workdir=fallback_dir)
-                if self._client_views is not None:
-                    for cws in affected_clients:
-                        self._client_views[cws] = {"profile": self.current_profile, "session_id": self.session_id}
-                    if affected_clients:
-                        await self.broadcast(
-                            {"type": "snapshot", "data": self.get_snapshot(sid=self.session_id)},
-                            targets=affected_clients,
-                        )
-                elif was_current_dir:
+                if switched:
                     await self.broadcast({"type": "snapshot", "data": self.get_snapshot()})
-
+                else:
+                    if self._same_dir(self.workdir, raw):
+                        self.workdir = pick_fallback_workdir_after_remove(self, raw)
+                        self._set_profile_workdir(self.workdir)
+                    await notify_clients_removed(self, [], fallback_was_current=True)
             await self.broadcast({"type": "sessions_changed"})
             logger.info("Removed workdir from sidebar: %s (sessions=%d, was_current=%s)", raw, len(matching_sids), was_current_dir)
             return {

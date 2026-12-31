@@ -241,6 +241,7 @@
 
     function applyStatus(s) {
       if (!s) return;
+      if (state.viewMode === 'home' && typeof applyHomeGlobalStatus === 'function') { applyHomeGlobalStatus(s); return; }
       const prevSid = state.currentSessionId;
       const prevTitle = els.sessionTitle.textContent;
       const prevBusy = state.isBusy;

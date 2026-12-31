@@ -70,7 +70,7 @@
       <!-- Sidebar Brand Header -->
       <div class="safe-top px-3.5 pb-3 border-b border-border/80 flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
-          <button id="btn-brand-reload" type="button" class="flex items-center gap-2.5 min-w-0 px-1 py-0.5 -ml-1 rounded-lg hover:bg-card active:scale-95 transition text-left" title="点击强制刷新页面">
+          <button id="btn-brand-reload" type="button" class="flex items-center gap-2.5 min-w-0 px-1 py-0.5 -ml-1 rounded-lg hover:bg-card active:scale-95 transition text-left" title="返回首页">
             <img src="/icon-192.png?v=3" alt="VibeOne" class="w-6 h-6 rounded-lg shrink-0" />
             <span class="text-sm font-semibold text-slate-100 truncate">VibeOne</span>
           </button>
@@ -110,6 +110,16 @@
 
       <!-- Sidebar Primary Actions + Search -->
       <div id="sidebar-actions-section" class="p-3 space-y-2 border-b border-border/60 shrink-0">
+        <button
+          id="btn-sidebar-home"
+          type="button"
+          class="w-full py-1.5 px-2.5 rounded-xl border border-border/80 bg-bg hover:bg-card active:scale-[0.98] text-xs font-medium text-slate-200 flex items-center gap-2 transition"
+          title="返回首页"
+        >
+          <svg class="w-3.5 h-3.5 shrink-0 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12l8.954-8.955a1.126 1.126 0 011.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25"/></svg>
+          <span class="truncate">首页</span>
+        </button>
+
         <div class="grid grid-cols-2 gap-1.5">
           <button
             id="btn-sidebar-new-general"
@@ -198,7 +208,7 @@
           </div>
         </div>
 
-        <div class="relative flex items-center gap-1.5 shrink-0">
+        <div id="header-actions-wrap" class="relative flex items-center gap-1.5 shrink-0">
           <div id="header-actions-menu" class="header-actions-menu" role="menu" aria-label="更多操作">
             <button id="btn-diff" type="button" role="menuitem" class="header-action-btn px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-slate-800 active:scale-95 text-xs font-medium text-slate-200 flex items-center gap-1.5" title="查看当前目录 Git Diff">
               <svg class="w-4 h-4 shrink-0" fill="none" stroke-width="2" viewBox="0 0 24 24">
@@ -226,8 +236,11 @@
         </div>
       </header>
 
+      <!-- Home View (Unbound Landing Screen) -->
+      <!-- INCLUDE:home.html -->
+
       <!-- Chat Stream Area (wrapped so jump-to-bottom always sits cleanly above composer) -->
-      <div class="relative flex-1 min-h-0 flex flex-col">
+      <div id="chat-stage" class="relative flex-1 min-h-0 flex flex-col">
         <main id="chat-scroll" class="flex-1 overflow-y-auto px-3">
           <div id="chat-list" class="max-w-3xl mx-auto space-y-3 py-4 pb-6">
             <div id="empty-state" class="py-14 text-center space-y-3">
@@ -265,7 +278,7 @@
       </section>
 
       <!-- Remote Control Composer (Flush right above iOS home indicator, matching official Agy Remote Control) -->
-      <footer class="composer-safe-bottom shrink-0 bg-bg px-3 pt-1.5 z-20">
+      <footer id="composer-footer" class="composer-safe-bottom shrink-0 bg-bg px-3 pt-1.5 z-20">
         <div class="relative max-w-3xl mx-auto">
           <!-- Slash Command Palette (pops up above composer on `/` or toolbar tap) -->
           <div id="slash-palette" class="hidden absolute left-0 right-0 bottom-full mb-2 z-30 rounded-2xl border border-border bg-[#111723] shadow-2xl overflow-hidden max-h-64 flex flex-col">

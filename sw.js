@@ -259,7 +259,10 @@ self.addEventListener('notificationclick', (event) => {
   if (targetCloud) qs.push('cloud=1');
   else if (targetDevice) qs.push(`device=${encodeURIComponent(targetDevice)}`);
   if (targetProfile && !targetCloud) qs.push(`profile=${encodeURIComponent(targetProfile)}`);
-  if (targetSid) qs.push(`session=${encodeURIComponent(targetSid)}`);
+  if (targetSid) {
+    qs.push('view=session');
+    qs.push(`session=${encodeURIComponent(targetSid)}`);
+  }
   const targetUrl = qs.length ? `/?${qs.join('&')}` : (data.url || '/');
 
   event.waitUntil(

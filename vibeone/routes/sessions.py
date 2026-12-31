@@ -9,6 +9,7 @@ from .. import config
 from ..collaboration.lifecycle import mark_children
 from ..collaboration.folder import groups as collaboration_groups
 from ..handoff import execute_session_handoff, preview_session_handoff
+from ..home_view import VIEW_HOME, normalize_view_mode
 from ..schemas import (
     ArchiveSessionsRequest,
     HandoffPreviewRequest,
@@ -60,6 +61,7 @@ def build_sessions_router(
     async def get_sessions(
         profile: Optional[str] = None,
         session_id: Optional[str] = None,
+        view: Optional[str] = None,
         refresh: int = 0,
         include_children: bool = False,
         _token: str = Depends(require_http_auth),
@@ -69,7 +71,8 @@ def build_sessions_router(
             mgr = manager.get_manager(profile)
         except Exception:
             mgr = manager.active
-        cur_sid = str(session_id or "").strip() or mgr.session_id
+        is_home_view = normalize_view_mode(view) == VIEW_HOME
+        cur_sid = None if is_home_view else (str(session_id or "").strip() or mgr.session_id)
         all_sessions = await mgr.list_sessions(
             active_session_id=cur_sid,
             include_archived=True,
@@ -91,9 +94,16 @@ def build_sessions_router(
                     continue
                 item = dict(s)
                 item["is_collaboration_child"] = True
+                if is_home_view:
+                    item["is_current"] = False
                 visible_sessions.append(item)
             else:
-                visible_sessions.append(s)
+                if is_home_view and s.get("is_current"):
+                    item = dict(s)
+                    item["is_current"] = False
+                    visible_sessions.append(item)
+                else:
+                    visible_sessions.append(s)
 
         sessions = [s for s in visible_sessions if not s.get("is_archived")]
         archived_sessions = [s for s in visible_sessions if s.get("is_archived")]
@@ -101,7 +111,7 @@ def build_sessions_router(
             key=lambda x: (-(float(x.get("archived_at") or 0.0)), -(float(x.get("updated_at") or 0.0)))
         )
         cur_rt = mgr._runtimes.get(cur_sid) if cur_sid else None
-        cur_workdir = cur_rt.workdir if cur_rt else mgr.workdir
+        cur_workdir = "" if is_home_view else (cur_rt.workdir if cur_rt else mgr.workdir)
         return {
             "current_profile": mgr.current_profile,
             "current_session_id": cur_sid,
@@ -121,6 +131,7 @@ def build_sessions_router(
         q: str = Query(default="", max_length=200),
         profile: Optional[str] = None,
         session_id: Optional[str] = None,
+        view: Optional[str] = None,
         scope: str = Query(default="active"),
         limit: int = Query(default=50, ge=1, le=200),
         include_children: bool = False,
@@ -136,7 +147,8 @@ def build_sessions_router(
         else:
             mgr = manager.active
 
-        cur_sid = str(session_id or "").strip() or mgr.session_id
+        is_home_view = normalize_view_mode(view) == VIEW_HOME
+        cur_sid = None if is_home_view else (str(session_id or "").strip() or mgr.session_id)
         query_str = str(q or "").strip()
         if not query_str:
             return {
@@ -166,9 +178,12 @@ def build_sessions_router(
                 hidden_children += 1
                 continue
             if len(results) < eff_limit:
-                if is_child:
+                if is_child or (is_home_view and row.get("is_current")):
                     item = dict(row)
-                    item["is_collaboration_child"] = True
+                    if is_child:
+                        item["is_collaboration_child"] = True
+                    if is_home_view:
+                        item["is_current"] = False
                     results.append(item)
                 else:
                     results.append(row)

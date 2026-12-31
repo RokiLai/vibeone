@@ -119,7 +119,8 @@
       const activeHits = rawQ && state.sidebarSearchQuery === rawQ && (!state.currentProfile || !state.sidebarSearchProfile || state.sidebarSearchProfile === state.currentProfile) ? state.sidebarSearchHits : new Map();
 
       // Group sessions by normalized project directory (cwd)
-      const currentWorkdirKey = normalizeDirKey(state.currentWorkdir);
+      const isHome = state.viewMode === 'home';
+      const currentWorkdirKey = isHome ? '' : normalizeDirKey(state.currentWorkdir);
       const groupMap = new Map();
       const seenSessionIds = new Set();
       const ensureGroup = (cwd) => {
@@ -143,7 +144,7 @@
       if (currentWorkdirKey) ensureGroup(currentWorkdirKey);
 
       const isSessionCurrent = (s) => {
-        if (!s || !s.session_id) return false;
+        if (!s || !s.session_id || isHome) return false;
         if (state.currentSessionId) return s.session_id === state.currentSessionId;
         return Boolean(s.isCurrent || s.is_current);
       };
@@ -228,6 +229,7 @@
             title: s.title,
           });
           if (!sent) return;
+          if (typeof enterSessionView === 'function') enterSessionView();
           if (typeof clearLocalSessionUnread === 'function') clearLocalSessionUnread(s.session_id, s.profile || state.currentProfile);
           state.switchingToProfile = ''; state.switchingToSessionId = s.session_id;
           const prevSid = state.currentSessionId;

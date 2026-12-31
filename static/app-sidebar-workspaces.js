@@ -24,6 +24,8 @@
     // Keep the unified device/account dropdown always visible so users can switch back from Cloud Muse
     if (profSec) profSec.classList.remove('hidden');
     if (newDirBtn) newDirBtn.classList.toggle('hidden', isMuse);
+    const homePickDirBtn = document.getElementById('btn-home-pick-dir');
+    if (homePickDirBtn) homePickDirBtn.classList.toggle('hidden', isMuse);
     const actionsRow = newGenBtn?.parentElement;
     if (actionsRow) {
       actionsRow.classList.toggle('grid-cols-1', isMuse);

@@ -1,0 +1,156 @@
+<style id="vibeone-home-style">
+  #home-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    flex-direction: column;
+    padding: 2rem 1.25rem max(2.5rem, env(safe-area-inset-bottom));
+    background: radial-gradient(circle at 50% 24%, rgba(59, 130, 246, 0.09), transparent 58%);
+  }
+  .home-shell {
+    width: 100%;
+    max-width: 24rem;
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 1.5rem;
+  }
+  .home-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .home-logo-wrap {
+    width: 4rem;
+    height: 4rem;
+    border-radius: 1.15rem;
+    padding: 0.25rem;
+    background: linear-gradient(145deg, rgba(59, 130, 246, 0.22), rgba(15, 23, 42, 0.9));
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .home-logo-img {
+    width: 100%;
+    height: 100%;
+    border-radius: 0.9rem;
+    object-fit: cover;
+  }
+  .home-title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    color: #f8fafc;
+  }
+  .home-subtitle {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: #94a3b8;
+  }
+  .home-actions {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+  .home-btn {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0.9rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease, color 0.15s ease;
+  }
+  .home-btn:active { transform: scale(0.985); }
+  .home-btn.hidden { display: none; }
+  @media (min-width: 1024px) {
+    #btn-home-open-sidebar { display: none; }
+  }
+  .home-btn-primary {
+    background: #2563eb;
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    color: #ffffff;
+    box-shadow: 0 8px 22px rgba(37, 99, 235, 0.25);
+  }
+  .home-btn-primary:hover { background: #3b82f6; }
+  .home-btn-secondary {
+    background: #111723;
+    border: 1px solid #232f46;
+    color: #e2e8f0;
+  }
+  .home-btn-secondary:hover {
+    background: #171f30;
+    border-color: rgba(148, 163, 184, 0.35);
+    color: #ffffff;
+  }
+  .home-btn-ghost {
+    background: transparent;
+    border: 1px solid rgba(35, 47, 70, 0.85);
+    color: #cbd5e1;
+  }
+  .home-btn-ghost:hover {
+    background: rgba(23, 31, 48, 0.7);
+    color: #f8fafc;
+  }
+  #btn-sidebar-home.is-active {
+    background: rgba(59, 130, 246, 0.18);
+    border-color: rgba(59, 130, 246, 0.45);
+    color: #ffffff;
+  }
+  #app.is-home-view #session-title,
+  #app.is-home-view #header-dir,
+  #app.is-home-view #busy-badge,
+  #app.is-home-view #header-actions-wrap,
+  #app.is-home-view #chat-stage,
+  #app.is-home-view #permission-bar,
+  #app.is-home-view #composer-footer,
+  #app.is-home-view #collab-links {
+    display: none !important;
+  }
+  #app.is-home-view #home-view {
+    display: flex;
+  }
+  #app.is-home-view > div > header {
+    border-bottom-color: rgba(35, 47, 70, 0.45);
+    background: rgba(11, 15, 23, 0.75);
+  }
+</style>
+<section id="home-view" class="hidden" aria-label="首页">
+  <div class="home-shell">
+    <div class="home-brand">
+      <div class="home-logo-wrap">
+        <img src="/icon-192.png?v=3" alt="VibeOne" class="home-logo-img" />
+      </div>
+      <div class="space-y-1">
+        <h1 class="home-title" data-i18n-skip="1">VibeOne</h1>
+        <p class="home-subtitle">选择项目目录或直接开始通用对话</p>
+      </div>
+    </div>
+
+    <div class="home-actions">
+      <button id="btn-home-new-general" type="button" class="home-btn home-btn-primary">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 01.778-.332 48.294 48.294 0 005.83-.498c1.585-.233 2.708-1.626 2.708-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z"/></svg>
+        <span>新建通用对话</span>
+      </button>
+      <button id="btn-home-pick-dir" type="button" class="home-btn home-btn-secondary">
+        <svg class="w-4 h-4 shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/></svg>
+        <span>选择项目目录</span>
+      </button>
+      <button id="btn-home-open-sidebar" type="button" class="home-btn home-btn-ghost lg:hidden">
+        <svg class="w-4 h-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+        <span>查看已有会话</span>
+      </button>
+    </div>
+  </div>
+</section>

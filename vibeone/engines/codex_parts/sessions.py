@@ -10,6 +10,7 @@ from fastapi import WebSocket
 
 from ... import config
 from ...handoff import delete_pending_handoff
+from ...home_view import collect_affected_session_clients, notify_clients_removed
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -320,39 +321,12 @@ class CodexSessionsMixin:
 
             await self._close_background_session(sid)
 
-            affected_clients = self._clients_for_session(sid) if self._client_views is not None else []
-            if was_current or affected_clients:
-                await self.start()
-                if was_current:
-                    self.session_id = None
-                    remaining = [s for s in await self.list_sessions() if s["session_id"] != sid]
-                    switched = False
-                    for cand in remaining:
-                        cand_cwd = cand["cwd"] if cand.get("cwd") and os.path.isdir(cand["cwd"]) else self.workdir
-                        try:
-                            await self._activate_existing_session_unlocked(
-                                cand["session_id"],
-                                cand_cwd,
-                                cand.get("title"),
-                                target_updated_at=cand.get("updated_at"),
-                            )
-                            switched = True
-                            break
-                        except Exception as exc:
-                            logger.warning("Fallback switch to %s failed: %s", cand["session_id"], exc)
-                    if not switched:
-                        await self._create_new_session(clear_history=True)
-                if self._client_views is not None:
-                    for cws in affected_clients:
-                        self._client_views[cws] = {"profile": self.current_profile, "session_id": self.session_id}
-                    if affected_clients:
-                        await self.broadcast(
-                            {"type": "snapshot", "data": self.get_snapshot(sid=self.session_id)},
-                            targets=affected_clients,
-                        )
-                elif was_current:
-                    await self.broadcast({"type": "snapshot", "data": self.get_snapshot()})
+            if was_current:
+                self.session_id = None
+                self._set_profile_session_id(None)
 
+            affected_clients = collect_affected_session_clients(self, {sid})
+            await notify_clients_removed(self, affected_clients, fallback_was_current=was_current)
             await self.broadcast({"type": "sessions_changed"})
             return {
                 "ok": True,

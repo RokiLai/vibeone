@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import WebSocket
 
 from .. import config, quota
+from ..home_view import VIEW_HOME, VIEW_SESSION, build_home_status_payload, build_view_state, is_view_home
 from ..host_access import LOCAL_MUSE_DISABLED
 from ..push import WebPushManager
 from ..store import SessionStore
@@ -12,6 +13,7 @@ from .binary_watch import PoolBinaryWatchMixin
 from .codex import CodexAppServerManager
 from .profile_delete import (
     delete_profile_from_pool,
+    hidden_profile_keys,
     is_hidden_default_profile,
     list_visible_profiles,
     unhide_profile,
@@ -108,13 +110,28 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
     def unhide_profile(self, profile: str) -> None:
         unhide_profile(self.store, profile)
 
-    def set_client_view(self, ws: WebSocket, profile: str, session_id: Optional[str]) -> None:
-        self._client_views[ws] = {"profile": profile, "session_id": session_id}
+    def set_client_view(
+        self, ws: WebSocket, profile: str, session_id: Optional[str], *, mode: Optional[str] = None
+    ) -> None:
+        eff_mode = VIEW_HOME if mode == VIEW_HOME else VIEW_SESSION
+        self._client_views[ws] = {
+            "profile": profile,
+            "session_id": None if eff_mode == VIEW_HOME else session_id,
+            "mode": eff_mode,
+        }
+
+    def get_client_mode(self, ws: WebSocket) -> str:
+        return VIEW_HOME if is_view_home(self._client_views.get(ws)) else VIEW_SESSION
+
+    def is_client_home(self, ws: WebSocket) -> bool:
+        return is_view_home(self._client_views.get(ws))
 
     def get_client_view(self, ws: WebSocket) -> Tuple[str, Optional[str]]:
         view = self._client_views.get(ws)
         if view and view.get("profile"):
             prof = str(view["profile"])
+            if is_view_home(view):
+                return prof, None
             sid = view.get("session_id")
             return prof, (str(sid) if sid else None)
         return self.current_profile, self.active.session_id
@@ -156,25 +173,32 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
     async def _notify_profile_ready(self, profile: str, target: AgyACPManager) -> None:
         if not self.clients:
             return
-        targets: List[WebSocket] = []
+        snapshot_targets: List[WebSocket] = []
+        home_targets: List[WebSocket] = []
         for ws in list(self.clients):
             view = self._client_views.get(ws)
             if view and view.get("profile") == profile:
+                if is_view_home(view):
+                    home_targets.append(ws)
+                    continue
                 if not view.get("session_id") and target.session_id:
                     view["session_id"] = target.session_id
-                targets.append(ws)
+                snapshot_targets.append(ws)
             elif not view and self.current_profile == profile:
-                targets.append(ws)
-        if not targets:
+                snapshot_targets.append(ws)
+        all_targets = snapshot_targets + home_targets
+        if not all_targets:
             return
-        for ws in targets:
+        for ws in snapshot_targets:
             view = self._client_views.get(ws)
             sid = (view.get("session_id") if view else None) or target.session_id
             await target.broadcast(
                 {"type": "snapshot", "data": target.get_snapshot(sid=sid)},
                 targets=[ws],
             )
-        await target.broadcast({"type": "sessions_changed"}, targets=targets)
+        if home_targets:
+            await target.broadcast(build_home_status_payload(target), targets=home_targets)
+        await target.broadcast({"type": "sessions_changed"}, targets=all_targets)
 
     async def prewarm_profile(
         self,
@@ -452,12 +476,15 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
                 "warm": self._is_warm(target),
             }
 
-    async def delete_profile(
-        self,
-        profile: str,
-        *,
-        force: bool = False,
-    ) -> Dict[str, Any]:
-        return await delete_profile_from_pool(self, profile, force=force)
+    async def delete_profile(self, profile: str, *, force: bool = False) -> Dict[str, Any]:
+        keys = hidden_profile_keys(profile)
+        affected = [ws for ws in list(self.clients) if (self._client_views.get(ws) or {}).get("profile") in keys]
+        res = await delete_profile_from_pool(self, profile, force=force)
+        if res.get("ok") and affected:
+            next_prof = str(res.get("current_profile") or self.current_profile or "")
+            for ws in affected:
+                self.set_client_view(ws, next_prof, None, mode=VIEW_HOME)
+            await self.active.broadcast(build_view_state(next_prof, reason="removed", mgr=self.active), targets=affected)
+        return res
 
 

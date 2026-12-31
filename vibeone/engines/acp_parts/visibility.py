@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 from fastapi import WebSocket
 
 from ... import config, quota
+from ...home_view import is_view_home
 from ..base import SessionRuntime
 
 logger = config.logger
@@ -73,6 +74,8 @@ class ACPVisibilityMixin:
         if self._client_views is not None:
             for ws in list(self.clients):
                 view = self._client_views.get(ws)
+                if is_view_home(view):
+                    continue
                 vsid = str((view or {}).get("session_id") or "").strip()
                 if vsid:
                     protected.add(vsid)
@@ -113,7 +116,12 @@ class ACPVisibilityMixin:
             if ws is exclude_ws:
                 continue
             view = self._client_views.get(ws)
-            if view and view.get("profile") == self.current_profile and view.get("session_id") == sid:
+            if (
+                view
+                and view.get("profile") == self.current_profile
+                and not is_view_home(view)
+                and view.get("session_id") == sid
+            ):
                 return True
         return False
 
@@ -170,7 +178,11 @@ class ACPVisibilityMixin:
                 if exclude_ws is not None
                 else None
             )
-            if prev_empty and (target_workdir is None or self._same_dir(prev_workdir, target_workdir)):
+            if (
+                prev_empty
+                and not self._is_session_viewed_by_other(prev_sid, exclude_ws=exclude_ws)
+                and (target_workdir is None or self._same_dir(prev_workdir, target_workdir))
+            ):
                 reloaded = await self.maybe_reload_if_binary_updated(notify_siblings=True)
                 if not reloaded:
                     if broadcast_all:

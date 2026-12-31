@@ -274,21 +274,26 @@
       state.sessionsLoaded = Boolean(cachedList);
       state.sessionsCache = cachedList ? cachedList.sessions : [];
       state.archivedSessionsCache = cachedList ? cachedList.archived : [];
-      const cachedSid = state.lastSessionByProfile ? state.lastSessionByProfile.get(targetName) : '';
+      const savedView = typeof getSavedProfileView === 'function' ? getSavedProfileView(targetName) : null;
+      const cachedSid = savedView ? (savedView.mode === 'session' ? savedView.session_id : '') : (state.lastSessionByProfile ? state.lastSessionByProfile.get(targetName) : '');
       const restored = Boolean(
         cachedSid &&
         typeof restoreCachedSessionView === 'function' &&
         restoreCachedSessionView(targetName, cachedSid)
       );
-      if (restored) {
+      if (savedView && !cachedSid) {
+        state.viewMode = 'home'; state.currentSessionId = ''; state.currentWorkdir = ''; state.isBusy = false;
+        if (typeof resetChatCanvasForHome === 'function') resetChatCanvasForHome();
+        if (typeof applyHomeViewChrome === 'function') applyHomeViewChrome(true);
+      } else if (restored) {
+        if (typeof enterSessionView === 'function') enterSessionView();
         const cachedEntry = (state.sessionsCache || []).find((x) => x && x.session_id === cachedSid);
         state.isBusy = Boolean(cachedEntry && cachedEntry.is_busy);
       } else {
-        state.currentSessionId = '';
+        if (savedView && typeof enterSessionView === 'function') enterSessionView();
+        state.currentSessionId = cachedSid || '';
         state.isBusy = false;
-        if (typeof showSessionSwitchPlaceholder === 'function') {
-          showSessionSwitchPlaceholder(targetName, '');
-        }
+        if (typeof showSessionSwitchPlaceholder === 'function') showSessionSwitchPlaceholder(targetName, '');
       }
       if (els.busyBadge) els.busyBadge.classList.toggle('hidden', !state.isBusy);
       if (typeof updateComposerActionButton === 'function') updateComposerActionButton();
@@ -330,11 +335,10 @@
       if (canHotWsSwitch) {
         _snapshotCurrentProfileCache();
         _applyOptimisticProfileView(name, targetInfo.email || '');
-        state.switchingToProfile = name;
-        state.switchingToSessionId = '';
-        if (!sendWs({ type: 'switch_profile', profile: name })) {
-          state.switchingToProfile = '';
-        }
+        const targetSid = typeof getSavedProfileView === 'function' ? (getSavedProfileView(name).session_id || '') : '';
+        const wsPayload = typeof buildSwitchProfileWsPayload === 'function' ? buildSwitchProfileWsPayload(name, targetSid) : { type: 'switch_profile', profile: name };
+        if (sendWs(wsPayload)) { state.switchingToProfile = name; state.switchingToSessionId = targetSid; state.switchingToView = targetSid ? 'session' : 'home'; }
+        else { state.switchingToProfile = ''; state.switchingToSessionId = ''; state.switchingToView = ''; state.pendingSessionOpen = false; }
         loadSidebarSessions(true);
         loadProfiles();
         showToast(`已切换账号: ${profileDisplayName(name)}`);
@@ -357,16 +361,15 @@
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
         _snapshotCurrentProfileCache();
         const nextProfile = data.profile || name;
-        if (data.session_id && state.lastSessionByProfile) {
+        if (typeof getSavedProfileView !== 'function' && data.session_id && state.lastSessionByProfile) {
           state.lastSessionByProfile.set(nextProfile, data.session_id);
         }
         state.switchingProfile = '';
         _applyOptimisticProfileView(nextProfile, data.email || '');
-        state.switchingToProfile = state.currentProfile;
-        state.switchingToSessionId = '';
-        if (!sendWs({ type: 'switch_profile', profile: state.currentProfile })) {
-          state.switchingToProfile = '';
-        }
+        const targetSid = typeof getSavedProfileView === 'function' ? (getSavedProfileView(state.currentProfile).session_id || '') : '';
+        const wsPayload = typeof buildSwitchProfileWsPayload === 'function' ? buildSwitchProfileWsPayload(state.currentProfile, targetSid) : { type: 'switch_profile', profile: state.currentProfile };
+        if (sendWs(wsPayload)) { state.switchingToProfile = state.currentProfile; state.switchingToSessionId = targetSid; state.switchingToView = targetSid ? 'session' : 'home'; }
+        else { state.switchingToProfile = ''; state.switchingToSessionId = ''; state.switchingToView = ''; state.pendingSessionOpen = false; }
         loadSidebarSessions(true);
         await loadProfiles();
         showToast(`已切换账号: ${profileDisplayName(state.currentProfile)}`);
@@ -446,11 +449,9 @@
           const nextEmail = data.current_email || '';
           if (nextProfile) {
             _applyOptimisticProfileView(nextProfile, nextEmail);
-            state.switchingToProfile = nextProfile;
-            state.switchingToSessionId = '';
-            if (!sendWs({ type: 'switch_profile', profile: nextProfile })) {
-              state.switchingToProfile = '';
-            }
+            const wsPayload = typeof buildSwitchProfileWsPayload === 'function' ? buildSwitchProfileWsPayload(nextProfile, '') : { type: 'switch_profile', profile: nextProfile };
+            if (sendWs(wsPayload)) { state.switchingToProfile = nextProfile; state.switchingToSessionId = ''; state.switchingToView = 'home'; state.pendingSessionOpen = false; }
+            else { state.switchingToProfile = ''; state.switchingToView = ''; }
             loadSidebarSessions(true);
           } else {
             state.currentProfile = 'default';

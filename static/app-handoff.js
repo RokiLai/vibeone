@@ -180,6 +180,15 @@
       const targetTitle = String(opts.title || '').trim();
 
       if (targetProf === state.currentProfile) {
+        if (!sendWs({
+          type: 'switch_session',
+          session_id: targetSid,
+          workdir: targetWorkdir || undefined,
+          title: targetTitle || undefined,
+        })) {
+          return;
+        }
+        if (typeof enterSessionView === 'function') enterSessionView();
         state.switchingToProfile = '';
         state.switchingToSessionId = targetSid;
         if (typeof _snapshotCurrentProfileCache === 'function') _snapshotCurrentProfileCache();
@@ -204,15 +213,6 @@
         if (state.lastSessionByProfile) state.lastSessionByProfile.set(targetProf, targetSid);
         if (typeof persistCurrentView === 'function') persistCurrentView();
         if (typeof renderSidebarSessions === 'function') renderSidebarSessions({ force: true });
-        if (!sendWs({
-          type: 'switch_session',
-          session_id: targetSid,
-          workdir: targetWorkdir || undefined,
-          title: targetTitle || undefined,
-        })) {
-          state.switchingToProfile = '';
-          state.switchingToSessionId = '';
-        }
         if (typeof loadSidebarSessions === 'function') loadSidebarSessions(true, { forceRefresh: true });
         return;
       }
@@ -232,11 +232,18 @@
         }
         if (typeof persistCurrentView === 'function') persistCurrentView();
       }
-      state.switchingToProfile = targetProf;
-      state.switchingToSessionId = targetSid;
-      if (!sendWs({ type: 'switch_profile', profile: targetProf, session_id: targetSid })) {
+      const wsPayload = typeof buildSwitchProfileWsPayload === 'function'
+        ? buildSwitchProfileWsPayload(targetProf, targetSid)
+        : { type: 'switch_profile', profile: targetProf, view: 'session', session_id: targetSid };
+      if (sendWs(wsPayload)) {
+        if (typeof enterSessionView === 'function') enterSessionView();
+        state.switchingToProfile = targetProf;
+        state.switchingToSessionId = targetSid;
+      } else {
         state.switchingToProfile = '';
         state.switchingToSessionId = '';
+        state.switchingToView = '';
+        state.pendingSessionOpen = false;
       }
       if (typeof loadSidebarSessions === 'function') loadSidebarSessions(true, { forceRefresh: true });
       if (typeof loadProfiles === 'function') loadProfiles();

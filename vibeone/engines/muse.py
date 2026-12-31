@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Set
 from fastapi import WebSocket
 
 from .. import config
+from ..home_view import collect_affected_session_clients, notify_clients_removed
 from ..muse_store import MAX_USER_CONTENT_CHARS, MuseStore
 from ..push import WebPushManager
 from ..store import SessionStore
@@ -163,6 +164,11 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         rows = self.store.list_sessions(limit=limit, profile=self.current_profile)
         general_dir = config.ensure_general_workdir()
         cur_sid = str(active_session_id or "").strip() or self.session_id
+        hidden = set() if include_hidden else self._get_hidden_sessions()
+        hidden_dir = False if include_hidden else self._is_workdir_hidden(general_dir)
+        viewed_sids = self._viewed_session_ids()
+        if cur_sid:
+            viewed_sids.add(cur_sid)
         archived_map = self._get_archived_sessions()
         unread_map = self.get_unread_map()
         out: List[Dict[str, Any]] = []
@@ -172,6 +178,9 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
             if is_arch and not include_archived:
                 continue
             rt = self._runtimes.get(sid)
+            is_active_rt = bool(rt and (rt.is_busy or rt.pending_permissions))
+            if not is_active_rt and sid not in viewed_sids and (sid in hidden or hidden_dir):
+                continue
             item_count = int(row.get("item_count") or 0)
             entry: Dict[str, Any] = {
                 "session_id": sid,
@@ -204,6 +213,7 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         exclude_ws: Optional[WebSocket] = None,
     ) -> str:
         general_dir = config.ensure_general_workdir()
+        self._unhide_workdir(general_dir)
         new_sid = f"thread_{uuid.uuid4().hex[:16]}"
         rt = self._get_or_create_runtime(new_sid, workdir=general_dir, title="新会话")
         rt.loaded_in_acp = True
@@ -231,7 +241,12 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
         clean_sid = str(sid or "").strip()
         if not clean_sid:
             raise ValueError("session_id 不能为空")
+        if clean_sid in self._get_hidden_sessions():
+            raise ValueError(f"session removed: {clean_sid}")
+        if clean_sid not in self._runtimes and not self.store.get_session(clean_sid):
+            raise ValueError(f"session not found: {clean_sid}")
         general_dir = config.ensure_general_workdir()
+        self._unhide_workdir(general_dir)
         rt = self._get_or_create_runtime(clean_sid, workdir=general_dir, title=title)
         rt.loaded_in_acp = True
         rt.is_busy = self.muse_store.has_active_messages(clean_sid)
@@ -243,24 +258,35 @@ class MuseEngineManager(MuseCallbacksMixin, AgyACPManager):
             await self.broadcast({"type": "snapshot", "data": self.get_snapshot(sid=clean_sid)})
         return clean_sid
 
-    async def remove_session(self, sid: str) -> None:
+    async def remove_session(self, sid: str) -> Dict[str, Any]:
         clean = str(sid or "").strip()
         if not clean:
-            return
-        self.muse_store.cancel_thread_messages(clean)
-        self.muse_store.delete_thread_key_for_thread(clean)
-        self._runtimes.pop(clean, None)
-        if self.clear_sessions_unread({clean}):
-            await self.broadcast_unread_update()
-        self.store.delete_session(clean)
-        if self.session_id == clean:
-            remaining = self.store.list_sessions(limit=1, profile=self.current_profile)
-            if remaining:
-                self.session_id = str(remaining[0]["session_id"])
-                self._set_profile_session_id(self.session_id)
-            else:
-                await self.reset_session(broadcast_all=False)
-        await self.broadcast({"type": "sessions_changed"})
+            raise ValueError("session_id 不能为空")
+        async with self._session_lock:
+            was_current = clean == self.session_id
+            self.muse_store.cancel_thread_messages(clean)
+            self.muse_store.delete_thread_key_for_thread(clean)
+            self._typing_state.pop(clean, None)
+            self._runtimes.pop(clean, None)
+            self._unmark_session_empty(clean)
+            self._unarchive_sessions({clean})
+            if self.clear_sessions_unread({clean}):
+                await self.broadcast_unread_update()
+            self._add_hidden_sessions({clean})
+            self.store.delete_session(clean)
+            if was_current:
+                self.session_id = None
+                self._set_profile_session_id(None)
+            affected = collect_affected_session_clients(self, {clean})
+            await notify_clients_removed(self, affected, fallback_was_current=was_current)
+            await self.broadcast({"type": "sessions_changed"})
+            return {
+                "ok": True,
+                "removed_session_id": clean,
+                "was_current": was_current,
+                "current_session_id": self.session_id,
+                "current_workdir": self.workdir,
+            }
 
     def _extract_attachments(self, images: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
         atts: List[Dict[str, Any]] = []

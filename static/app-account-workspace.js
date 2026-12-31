@@ -87,7 +87,12 @@
       if (cancelled()) throw new Error('Account view closed');
       const targetSid = takePendingSession();
       const targetProf = takePendingProfile();
-      if (targetSid) state.currentSessionId = targetSid;
+      if (targetSid) {
+        state.viewMode = 'session';
+        state.currentSessionId = targetSid;
+        if (typeof markPendingSessionOpen === 'function') markPendingSessionOpen(targetSid, targetProf || '');
+        if (typeof enterSessionView === 'function') enterSessionView();
+      }
       if (targetProf && targetProf !== 'muse') {
         state.currentProfile = targetProf;
         try { if (typeof persistCurrentView === 'function') persistCurrentView(); } catch (_) {}
@@ -145,7 +150,11 @@
     VibeRelay.disconnect();
     VibeRelayMuse.useAccount(status);
     state.currentProfile = 'muse';
-    state.currentSessionId = takePendingSession();
+    const pendingMuseSid = takePendingSession();
+    state.currentSessionId = pendingMuseSid;
+    state.viewMode = pendingMuseSid ? 'session' : 'home';
+    if (pendingMuseSid && typeof markPendingSessionOpen === 'function') markPendingSessionOpen(pendingMuseSid);
+    if (typeof applyHomeViewChrome === 'function') applyHomeViewChrome(!pendingMuseSid);
     state.manualClose = false;
     hideOfflineOverlay();
     els.authOverlay.classList.add('hidden');
@@ -209,6 +218,11 @@
     VibeRelay.disconnect();
     state.currentSessionId = '';
     state.currentWorkdir = '';
+    state.viewMode = 'home';
+    state.switchingToSessionId = '';
+    state.switchingToProfile = '';
+    state.switchingToView = '';
+    state.pendingSessionOpen = false;
     state.currentProfile = targetProfile;
     state.currentProfileEmail = '';
     state.isBusy = false;
@@ -222,11 +236,13 @@
     state.sessionsByProfile?.clear?.();
     state.lastSessionByProfile?.clear?.();
     state.pendingPermissions?.clear?.();
+    if (typeof clearTabViewState === 'function') clearTabViewState();
     if (typeof VIEW_STORAGE_KEY !== 'undefined') {
       for (const name of ['sessionStorage', 'localStorage']) {
         try { global[name]?.removeItem(VIEW_STORAGE_KEY); } catch (_) {}
       }
     }
+    if (typeof applyHomeViewChrome === 'function') applyHomeViewChrome(true);
     if (typeof els !== 'undefined' && els.chatList) els.chatList.innerHTML = '';
     if (typeof els !== 'undefined' && els.emptyState) els.emptyState.classList.remove('hidden');
     if (typeof renderPermissions === 'function') renderPermissions();
@@ -249,7 +265,12 @@
       const pair = await VibeCrypto.generateKeypair();
       const cleanProfile = profileName && profileName !== 'muse' ? profileName : '';
       resetWorkspaceView(cleanProfile);
-      if (sessionId) state.currentSessionId = sessionId;
+      if (sessionId) {
+        state.currentSessionId = sessionId;
+        state.viewMode = 'session';
+        if (typeof markPendingSessionOpen === 'function') markPendingSessionOpen(sessionId, cleanProfile);
+        if (typeof enterSessionView === 'function') enterSessionView();
+      }
       cloud = false;
       unavailable = false;
       credential = {
@@ -299,7 +320,12 @@
       const status = await VibeRelayMuse.accountStatus();
       if (!status || !status.enabled) throw new Error('Muse unavailable');
       resetWorkspaceView('muse');
-      if (sessionId) state.currentSessionId = sessionId;
+      if (sessionId) {
+        state.currentSessionId = sessionId;
+        state.viewMode = 'session';
+        if (typeof markPendingSessionOpen === 'function') markPendingSessionOpen(sessionId, 'muse');
+        if (typeof enterSessionView === 'function') enterSessionView();
+      }
       credential = null;
       cloud = true;
       unavailable = false;
