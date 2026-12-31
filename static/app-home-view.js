@@ -109,6 +109,23 @@
       _removeLegacyViewV1();
     }
 
+    function syncStateBeforeForceReload() {
+      const wsWorkspace = typeof window !== 'undefined' ? window.VibeAccountWorkspace : null;
+      if (wsWorkspace && typeof wsWorkspace.preserveTarget === 'function') {
+        wsWorkspace.preserveTarget();
+      }
+      const saved = readTabViewState();
+      const activeSid = String(state.switchingToSessionId || state.currentSessionId || '').trim();
+      const activeProf = String(
+        state.switchingToProfile || state.currentProfile || (wsWorkspace?.cloud ? 'muse' : '') || saved.profile || ''
+      ).trim();
+      if ((state.viewMode === 'session' || state.switchingToView === 'session') && activeSid) {
+        persistTabViewState({ mode: 'session', profile: activeProf, session_id: activeSid });
+      } else if (state.viewMode === 'home' && !activeSid && !state.pendingSessionOpen && state.switchingToView !== 'session') {
+        persistTabViewState({ mode: 'home', profile: activeProf, session_id: '' });
+      }
+    }
+
     function buildSwitchProfileWsPayload(profile, sessionId = '') {
       const prof = String(profile || '').trim();
       const sid = String(sessionId || '').trim();
@@ -121,34 +138,69 @@
     function buildWsConnectParams() {
       const wsParams = new URLSearchParams();
       const saved = readTabViewState();
-      let targetProfile = state.currentProfile || saved.profile || '';
+      const qs = typeof location !== 'undefined' && location.search ? new URLSearchParams(location.search) : null;
+      const qsView = qs ? String(qs.get('view') || '').trim().toLowerCase() : '';
+      let targetProfile = state.switchingToProfile || state.currentProfile || saved.profile || '';
       let targetSession = '';
       let mode = 'home';
 
       const deepSid = typeof pushState !== 'undefined' ? String(pushState.pendingDeepLinkSid || '').trim() : '';
       const deepProf = typeof pushState !== 'undefined' ? String(pushState.pendingDeepLinkProfile || '').trim() : '';
+      const savedMatchesTarget = !targetProfile || !saved.profile || saved.profile === targetProfile;
+      const savedSessionForTarget = savedMatchesTarget
+        ? (saved.mode === 'session' ? saved.session_id : '')
+        : (targetProfile && saved.byProfile?.[targetProfile]?.mode === 'session' ? saved.byProfile[targetProfile].session_id : '');
+      const cleanPath = (typeof location !== 'undefined' && location.pathname) || '/';
+
       if (deepSid) {
         pushState.pendingDeepLinkSid = '';
         pushState.pendingDeepLinkProfile = '';
-        if (deepProf) targetProfile = deepProf;
+        targetProfile = deepProf || '';
         targetSession = deepSid;
         mode = 'session';
         state.viewMode = 'session';
+        state.currentProfile = targetProfile;
+        state.currentSessionId = '';
         state.switchingToSessionId = targetSession;
-        state.switchingToProfile = targetProfile || '';
+        state.switchingToProfile = targetProfile;
         state.switchingToView = 'session';
         state.pendingSessionOpen = true;
         applyHomeViewChrome(false);
-        try { history.replaceState(null, '', '/'); } catch (_) {}
+        persistTabViewState({ mode: 'session', profile: targetProfile, session_id: targetSession });
+        try { history.replaceState(null, '', cleanPath); } catch (_) {}
+      } else if (deepProf) {
+        pushState.pendingDeepLinkProfile = '';
+        targetProfile = deepProf;
+        state.currentProfile = deepProf;
+        const profView = qsView === 'home' ? { mode: 'home', session_id: '' } : getSavedProfileView(deepProf);
+        mode = profView.mode === 'session' && profView.session_id ? 'session' : 'home';
+        targetSession = mode === 'session' ? profView.session_id : '';
+        state.viewMode = mode;
+        state.currentSessionId = '';
+        state.switchingToProfile = deepProf;
+        state.switchingToSessionId = targetSession;
+        state.switchingToView = mode;
+        state.pendingSessionOpen = mode === 'session';
+        applyHomeViewChrome(mode !== 'session');
+        persistTabViewState({ mode, profile: deepProf, session_id: targetSession });
+        try { history.replaceState(null, '', cleanPath); } catch (_) {}
+      } else if (qsView === 'home') {
+        mode = 'home';
+        targetSession = '';
+        state.viewMode = 'home';
+        state.currentSessionId = '';
+        applyHomeViewChrome(true);
+        persistTabViewState({ mode: 'home', profile: targetProfile, session_id: '' });
+        try { history.replaceState(null, '', cleanPath); } catch (_) {}
       } else if (state.viewMode === 'session' && (state.switchingToSessionId || state.currentSessionId)) {
         mode = 'session';
         targetSession = state.switchingToSessionId || state.currentSessionId;
-      } else if (state.viewMode !== 'home' && saved.mode === 'session' && saved.session_id) {
+      } else if (state.viewMode !== 'home' && savedSessionForTarget) {
         mode = 'session';
-        targetSession = saved.session_id;
-      } else if (!state.booted && saved.mode === 'session' && saved.session_id && state.switchingToView !== 'home') {
+        targetSession = savedSessionForTarget;
+      } else if (!state.booted && savedSessionForTarget && state.switchingToView !== 'home') {
         mode = 'session';
-        targetSession = saved.session_id;
+        targetSession = savedSessionForTarget;
         state.viewMode = 'session';
       } else {
         mode = 'home';
@@ -309,7 +361,29 @@
       }
     }
 
-    function shouldIgnoreSnapshotForHome(snap) {
+    function _isMuseSnapshot(snap) {
+      return Boolean(
+        (typeof window !== 'undefined' && window.VibeAccountWorkspace?.cloud) ||
+        (snap && (snap.backend === 'muse' || snap.current_profile === 'muse'))
+      );
+    }
+
+    function shouldIgnoreSnapshotForHome(snap, isInitialWsSnap = false, requestedSession = '') {
+      const isMuse = _isMuseSnapshot(snap);
+      if (isMuse && isInitialWsSnap && requestedSession && snap && snap.session_id && snap.session_id !== requestedSession) {
+        const expectedSid = state.switchingToSessionId || state.currentSessionId || requestedSession;
+        if (expectedSid === requestedSession) {
+          handleWsViewState({
+            mode: 'home',
+            current_profile: 'muse',
+            backend: 'muse',
+            connected: Boolean(snap.connected ?? true),
+            reason: 'invalid',
+            session_id: requestedSession,
+          });
+          return true;
+        }
+      }
       if (typeof isStaleSwitchSnapshot === 'function' && isStaleSwitchSnapshot(snap)) return true;
       if (state.switchingToView === 'home') return true;
       if (
@@ -318,6 +392,15 @@
         !state.pendingSessionOpen &&
         state.switchingToView !== 'session'
       ) {
+        if (isMuse && isInitialWsSnap) {
+          handleWsViewState({
+            mode: 'home',
+            current_profile: 'muse',
+            backend: 'muse',
+            connected: Boolean(snap && (snap.connected ?? true)),
+            reason: '',
+          });
+        }
         return true;
       }
       return false;

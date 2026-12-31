@@ -183,19 +183,42 @@
         }
       });
     }
-    try {
-      if (sessionStorage.getItem('vibeone_reopen_sidebar') === '1') {
-        sessionStorage.removeItem('vibeone_reopen_sidebar');
-        if (els.sidebar && els.sidebarBackdrop) {
-          els.sidebar.style.transition = 'none';
-          els.sidebar.classList.remove('-translate-x-full');
-          els.sidebarBackdrop.classList.remove('hidden');
-          requestAnimationFrame(() => {
-            els.sidebar.style.transition = '';
-          });
-        }
-      }
-    } catch (_) {}
+    try { sessionStorage.removeItem('vibeone_reopen_sidebar'); } catch (_) {}
+    const btnBrandReload = $('btn-brand-reload');
+    if (btnBrandReload) {
+      btnBrandReload.addEventListener('click', async () => {
+        btnBrandReload.disabled = true;
+        btnBrandReload.classList.add('opacity-60');
+        try {
+          if (typeof syncStateBeforeForceReload === 'function') syncStateBeforeForceReload();
+        } catch (_) {}
+        const refreshAssets = async () => {
+          try {
+            if (typeof window !== 'undefined' && 'caches' in window && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+              const keys = await caches.keys();
+              await Promise.all(
+                (keys || []).map((k) => Promise.resolve(caches.open(k)).then((c) => c.delete('/')).catch(() => {}))
+              );
+            }
+          } catch (_) {}
+          try {
+            if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+              const reg = await navigator.serviceWorker.getRegistration();
+              if (reg && typeof reg.update === 'function') {
+                await Promise.race([
+                  Promise.resolve(reg.update()).catch(() => {}),
+                  new Promise((r) => setTimeout(r, 500)),
+                ]);
+              }
+            }
+          } catch (_) {}
+        };
+        try {
+          await Promise.race([refreshAssets(), new Promise((r) => setTimeout(r, 800))]);
+        } catch (_) {}
+        window.location.reload();
+      });
+    }
     $('btn-dir-close').addEventListener('click', closeDirModal);
     els.dirModal.addEventListener('click', (e) => {
       if (e.target === els.dirModal) closeDirModal();

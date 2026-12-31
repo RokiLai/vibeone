@@ -155,7 +155,7 @@
         p.set('view', ts ? 'session' : 'home'); if (tp) p.set('profile', tp); if (ts) p.set('session', ts);
         return { wsParams: p, targetProfile: tp, targetSession: ts };
       })();
-      const { wsParams, targetProfile, targetSession } = conn;
+      const { wsParams, targetProfile, targetSession } = conn; let isInitViewMsg = true;
       if (typeof VibeTelemetry !== 'undefined') {
         wsParams.set('cid', VibeTelemetry.getClientId());
         wsParams.set('page_id', VibeTelemetry.getPageId());
@@ -215,11 +215,11 @@
 
         const forCurView = () => (state.viewMode !== 'home' && state.switchingToView !== 'home') && (typeof isWsEventForCurrentView === 'function' ? isWsEventForCurrentView(msg) : !(state.switchingToSessionId || state.switchingToProfile));
         if (msg.type === 'pong') { return; }
-        else if (msg.type === 'view_state') { if (typeof handleWsViewState === 'function') handleWsViewState(msg.data || {}); }
+        else if (msg.type === 'view_state') { isInitViewMsg = false; if (typeof handleWsViewState === 'function') handleWsViewState(msg.data || {}); }
         else if (msg.type === 'snapshot') {
           const snapStarted = typeof performance !== 'undefined' ? performance.now() : Date.now();
-          const snap = msg.data || {};
-          if (typeof shouldIgnoreSnapshotForHome === 'function' ? shouldIgnoreSnapshotForHome(snap) : (typeof isStaleSwitchSnapshot === 'function' && isStaleSwitchSnapshot(snap))) return;
+          const snap = msg.data || {}, wasInitSnap = isInitViewMsg; isInitViewMsg = false;
+          if (typeof shouldIgnoreSnapshotForHome === 'function' ? shouldIgnoreSnapshotForHome(snap, wasInitSnap, targetSession) : (typeof isStaleSwitchSnapshot === 'function' && isStaleSwitchSnapshot(snap))) return;
           state.switchingToSessionId = ''; state.switchingToProfile = ''; state.switchingToView = ''; state.pendingSessionOpen = false;
           if (typeof enterSessionView === 'function') enterSessionView();
           else state.viewMode = 'session';
