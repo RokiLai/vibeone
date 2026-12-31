@@ -334,8 +334,15 @@
       });
     });
 
+    function closeProfileActionMenu() {
+      if (!state.openProfileMenu) return;
+      state.openProfileMenu = '';
+      renderProfileList();
+    }
+
     $('btn-profile-toggle')?.addEventListener('click', async () => {
       state.profilePickerOpen = !state.profilePickerOpen;
+      if (!state.profilePickerOpen) state.openProfileMenu = '';
       const listEl = $('profile-list');
       const chevEl = $('profile-chevron');
       if (listEl) listEl.classList.toggle('hidden', !state.profilePickerOpen);
@@ -343,10 +350,28 @@
       if (state.profilePickerOpen) await loadProfiles();
     });
 
+    document.addEventListener('click', (e) => {
+      if (!state.openProfileMenu) return;
+      if (e.target && e.target.closest && e.target.closest('[data-profile-menu-wrap]')) return;
+      closeProfileActionMenu();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.openProfileMenu) closeProfileActionMenu();
+    });
+
     $('profile-list')?.addEventListener('click', (e) => {
       const actionBtn = e.target.closest('button[data-profile-action]');
       if (actionBtn) {
         const action = actionBtn.dataset.profileAction;
+        if (action === 'menu') {
+          e.stopPropagation();
+          const targetName = actionBtn.dataset.profileName || '';
+          state.openProfileMenu = state.openProfileMenu === targetName ? '' : targetName;
+          renderProfileList();
+          return;
+        }
+        closeProfileActionMenu();
         if (action === 'create-agy') {
           openProfileLoginModal({ createMode: true, backend: 'agy' });
           return;
@@ -377,6 +402,7 @@
       }
       const btn = e.target.closest('button[data-profile-name]');
       if (!btn) return;
+      closeProfileActionMenu();
       const name = btn.dataset.profileName;
       const backend = btn.dataset.profileBackend || getProfileBackend(name);
       if (btn.dataset.loggedIn !== '1') {

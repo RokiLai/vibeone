@@ -35,7 +35,7 @@ class AgyCredentialsTest(unittest.TestCase):
         self.assertEqual(config._detect_default_profile(), "default")
         self.assertEqual(config.list_agy_profiles("default"), [{
             "name": "default", "backend": "agy", "email": "new@example.org",
-            "logged_in": True, "is_current": True, "deletable": False,
+            "logged_in": True, "is_current": True, "deletable": True, "isolated": False,
         }])
         self.assertFalse(self.legacy.exists())
         self.assertEqual(config.get_profile_token_file("agy"), self.legacy)

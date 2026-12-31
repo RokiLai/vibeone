@@ -62,4 +62,9 @@ window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
   '处理中...': 'Processing...',
   '该权限请求已被其他设备处理': 'This permission request was already handled on another device',
   '该权限请求已过期或已处理': 'This permission request has expired or been handled',
+  '删除中...': 'Deleting...',
+  '删除此账号配置': 'Delete this account',
+  '重新登录': 'Sign in again',
+  '热重载': 'Hot reload',
+  '删除账号': 'Delete account',
 });

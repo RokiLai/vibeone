@@ -386,6 +386,7 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "logged_in": logged_in,
                 "is_current": entry.name == current_profile,
                 "deletable": True,
+                "isolated": True,
             }
         )
     if not any(p["name"] == "agy" for p in profiles):
@@ -402,7 +403,8 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "email": auth.get("id_token_email") or None,
                 "logged_in": True,
                 "is_current": current_profile in ("agy", "default"),
-                "deletable": False,
+                "deletable": True,
+                "isolated": False,
             })
     if cfg.resolve_codex_binary() or current_profile == cfg.CODEX_PROFILE_NAME:
         codex_logged, codex_email = _read_codex_auth_hint(cfg.CODEX_PROFILE_NAME)
@@ -413,7 +415,8 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "email": codex_email,
                 "logged_in": codex_logged,
                 "is_current": current_profile == cfg.CODEX_PROFILE_NAME,
-                "deletable": False,
+                "deletable": True,
+                "isolated": False,
             }
         )
     try:
@@ -432,6 +435,7 @@ def list_agy_profiles(current_profile: Optional[str] = None) -> List[Dict[str, A
                 "logged_in": c_logged,
                 "is_current": entry.name == current_profile,
                 "deletable": True,
+                "isolated": True,
             }
         )
     return profiles

@@ -10,6 +10,12 @@ from ..store import SessionStore
 from .acp import AgyACPManager
 from .binary_watch import PoolBinaryWatchMixin
 from .codex import CodexAppServerManager
+from .profile_delete import (
+    delete_profile_from_pool,
+    is_hidden_default_profile,
+    list_visible_profiles,
+    unhide_profile,
+)
 
 logger = config.logger
 
@@ -38,14 +44,14 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
         self._binary_watch_task: Optional[asyncio.Task] = None
 
         saved = str(self.store.get_meta("active_profile") or "").strip()
-        if saved:
+        if saved and not is_hidden_default_profile(self.store, saved):
             try:
                 config.resolve_profile_home(saved)
                 self.current_profile = saved
             except Exception:
-                self.current_profile = config.DEFAULT_AGY_PROFILE
+                self.current_profile = self._pick_initial_profile()
         else:
-            self.current_profile = config.DEFAULT_AGY_PROFILE
+            self.current_profile = self._pick_initial_profile()
 
         self._get_or_create(self.current_profile)
 
@@ -83,8 +89,24 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
             return self.active
         if p in self._managers:
             return self._managers[p]
+        if is_hidden_default_profile(self.store, p) and p != self.current_profile:
+            raise ValueError(f"账号已从列表移除: {p}")
         config.resolve_profile_home(p)
         return self._get_or_create(p)
+
+    def _pick_initial_profile(self) -> str:
+        if not is_hidden_default_profile(self.store, config.DEFAULT_AGY_PROFILE):
+            return config.DEFAULT_AGY_PROFILE
+        visible = list_visible_profiles(self.store)
+        for p in visible:
+            if p.get("logged_in"):
+                return str(p["name"])
+        if visible:
+            return str(visible[0]["name"])
+        return "default"
+
+    def unhide_profile(self, profile: str) -> None:
+        unhide_profile(self.store, profile)
 
     def set_client_view(self, ws: WebSocket, profile: str, session_id: Optional[str]) -> None:
         self._client_views[ws] = {"profile": profile, "session_id": session_id}
@@ -164,7 +186,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
         if not profile:
             return False
         if discovered_profiles is None:
-            profiles = {p["name"]: p for p in config.list_agy_profiles(self.current_profile)}
+            profiles = {p["name"]: p for p in list_visible_profiles(self.store, self.current_profile)}
         else:
             profiles = discovered_profiles
         info = profiles.get(profile)
@@ -207,7 +229,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
             return False
 
     def schedule_prewarm(self, profiles: Optional[List[str]] = None) -> List[asyncio.Task]:
-        discovered_list = config.list_agy_profiles(self.current_profile)
+        discovered_list = list_visible_profiles(self.store, self.current_profile)
         discovered = {p["name"]: p for p in discovered_list}
         targets = (
             config.get_prewarm_profiles(discovered_profiles=discovered_list)
@@ -266,7 +288,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
 
     def get_profiles_info(self, active_profile: Optional[str] = None) -> List[Dict[str, Any]]:
         cur = str(active_profile or "").strip() or self.current_profile
-        profiles = config.list_agy_profiles(cur)
+        profiles = list_visible_profiles(self.store, cur)
         unread_by_profile = self.active.get_total_unread_summary().get("by_profile", {})
         for p in profiles:
             mgr = self._managers.get(p["name"])
@@ -282,7 +304,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
     async def ensure_profile_ready(self, profile: str) -> Tuple[AgyACPManager, bool]:
         profile = str(profile or "").strip()
         config.resolve_profile_home(profile)
-        profiles = {p["name"]: p for p in config.list_agy_profiles(self.current_profile)}
+        profiles = {p["name"]: p for p in list_visible_profiles(self.store, self.current_profile)}
         info = profiles.get(profile)
         if not info:
             raise ValueError(f"未找到账号配置: {profile}")
@@ -402,7 +424,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
                     self._managers.pop(profile, None)
 
             quota.clear_quota_cache()
-            profiles = {p["name"]: p for p in config.list_agy_profiles(self.current_profile)}
+            profiles = {p["name"]: p for p in list_visible_profiles(self.store, self.current_profile)}
             info = profiles.get(profile)
             if not info or not info.get("logged_in"):
                 raise RuntimeError(f"账号 {profile} 尚未登录或凭证未生效")
@@ -436,49 +458,6 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
         *,
         force: bool = False,
     ) -> Dict[str, Any]:
-        profile = str(profile or "").strip()
-        if not profile:
-            raise ValueError("缺少账号名称")
-        if profile == self.current_profile:
-            raise ValueError("不能删除当前正在使用的账号，请先切换到其他账号")
-        config.resolve_deletable_profile_dir(profile)
-
-        prewarm = self._prewarm_tasks.pop(profile, None)
-        if prewarm is not None and not prewarm.done():
-            prewarm.cancel()
-            try:
-                await prewarm
-            except Exception:
-                pass
-
-        async with self._get_profile_lock(profile):
-            if profile == self.current_profile:
-                raise ValueError("不能删除当前正在使用的账号，请先切换到其他账号")
-            existing = self._managers.get(profile)
-            if existing is not None:
-                busy_count = sum(1 for rt in existing._runtimes.values() if rt.is_busy)
-                if busy_count > 0 and not force:
-                    return {
-                        "ok": False,
-                        "needs_confirm": True,
-                        "busy_count": busy_count,
-                        "profile": profile,
-                    }
-                try:
-                    await existing.stop()
-                except Exception as exc:
-                    logger.warning("Stopping profile %s during delete failed: %s", profile, exc)
-                if self._managers.get(profile) is existing:
-                    self._managers.pop(profile, None)
-
-            backend, deleted_dir = config.delete_profile_dir(profile)
-            quota.clear_quota_cache()
-            logger.info("Deleted profile %s (backend=%s, dir=%s)", profile, backend, deleted_dir)
-            return {
-                "ok": True,
-                "profile": profile,
-                "backend": backend,
-                "deleted_path": str(deleted_dir),
-            }
+        return await delete_profile_from_pool(self, profile, force=force)
 
 

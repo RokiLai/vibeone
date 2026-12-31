@@ -39,8 +39,8 @@
           const isSwitching = state.switchingProfile === p.name;
           const isReloading = state.reloadingProfile === p.name;
           const isDeleting = state.deletingProfile === p.name;
-          const canDelete = Boolean(p.deletable) && !isCur;
           const isMuse = p.backend === 'muse';
+          const canDelete = p.deletable !== false && !isMuse;
           const sub = isMuse ? '远程记忆与工具' : (logged ? (p.email || '已登录') : '未登录（点击登录）');
           const engineTag = p.backend === 'codex'
             ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
@@ -68,6 +68,78 @@
             rightClass = p.warm ? 'text-emerald-300' : 'text-slate-400';
           }
           const disableRow = Boolean(state.switchingProfile || state.reloadingProfile || state.deletingProfile);
+          const isMenuOpen = state.openProfileMenu === p.name;
+          const menuHtml = !isMuse
+            ? `<div class="relative shrink-0" data-profile-menu-wrap="${escapeHtml(p.name)}">
+                <button
+                  type="button"
+                  data-profile-action="menu"
+                  data-profile-name="${escapeHtml(p.name)}"
+                  aria-haspopup="menu"
+                  aria-expanded="${isMenuOpen ? 'true' : 'false'}"
+                  ${disableRow ? 'disabled' : ''}
+                  title="更多操作"
+                  class="p-1.5 rounded-lg border ${
+                    isMenuOpen
+                      ? 'border-blue-500/50 bg-card text-slate-200'
+                      : 'border-border/50 bg-bg/80 hover:bg-card text-slate-400 hover:text-slate-200'
+                  } active:scale-95 transition shrink-0 disabled:opacity-50"
+                >
+                  ${
+                    isReloading
+                      ? '<svg class="w-3.5 h-3.5 animate-spin text-blue-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>'
+                      : '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM12.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM18.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0z"/></svg>'
+                  }
+                </button>
+                ${
+                  isMenuOpen
+                    ? `<div role="menu" style="min-width:132px;width:max-content" class="absolute right-0 top-full mt-1 z-50 py-1 rounded-xl border border-border/80 bg-card shadow-xl">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-profile-action="login"
+                          data-profile-name="${escapeHtml(p.name)}"
+                          data-profile-backend="${escapeHtml(p.backend || 'agy')}"
+                          data-logged-in="${logged ? '1' : '0'}"
+                          class="w-full px-3 py-1.5 text-left text-[11px] whitespace-nowrap text-slate-200 hover:bg-bg/80 flex items-center gap-2 transition"
+                        >
+                          <svg class="w-3.5 h-3.5 text-amber-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg>
+                          <span>${logged ? '重新登录' : '立即登录'}</span>
+                        </button>
+                        ${
+                          logged
+                            ? `<button
+                                type="button"
+                                role="menuitem"
+                                data-profile-action="reload"
+                                data-profile-name="${escapeHtml(p.name)}"
+                                class="w-full px-3 py-1.5 text-left text-[11px] whitespace-nowrap text-slate-200 hover:bg-bg/80 flex items-center gap-2 transition"
+                              >
+                                <svg class="w-3.5 h-3.5 text-blue-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                                <span>热重载</span>
+                              </button>`
+                            : ''
+                        }
+                        ${
+                          canDelete
+                            ? `<div class="my-1 border-t border-border/50"></div>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                data-profile-action="delete"
+                                data-profile-name="${escapeHtml(p.name)}"
+                                class="w-full px-3 py-1.5 text-left text-[11px] whitespace-nowrap text-rose-300 hover:bg-rose-950/60 flex items-center gap-2 transition"
+                              >
+                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
+                                <span>删除账号</span>
+                              </button>`
+                            : ''
+                        }
+                      </div>`
+                    : ''
+                }
+              </div>`
+            : '';
           return `
             <div class="flex items-center gap-1">
               <button
@@ -92,50 +164,7 @@
                 </span>
                 <span class="text-[10px] shrink-0 ${rightClass}">${rightLabel}</span>
               </button>
-              ${
-                !isMuse
-                  ? `<button
-                type="button"
-                data-profile-action="login"
-                data-profile-name="${escapeHtml(p.name)}"
-                data-profile-backend="${escapeHtml(p.backend || 'agy')}"
-                data-logged-in="${logged ? '1' : '0'}"
-                ${disableRow ? 'disabled' : ''}
-                title="${logged ? '重新登录 / 刷新凭证' : '立即登录'}"
-                class="p-1.5 rounded-lg border border-border/50 bg-bg/80 hover:bg-card text-slate-400 hover:text-amber-300 active:scale-95 transition shrink-0 disabled:opacity-50"
-              >
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg>
-              </button>`
-                  : ''
-              }
-              ${
-                logged && !isMuse
-                  ? `<button
-                      type="button"
-                      data-profile-action="reload"
-                      data-profile-name="${escapeHtml(p.name)}"
-                      ${disableRow ? 'disabled' : ''}
-                      title="单账号热重载（不重启服务）"
-                      class="p-1.5 rounded-lg border border-border/50 bg-bg/80 hover:bg-card text-slate-400 hover:text-blue-300 active:scale-95 transition shrink-0 disabled:opacity-50"
-                    >
-                      <svg class="w-3.5 h-3.5 ${isReloading ? 'animate-spin text-blue-300' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
-                    </button>`
-                  : ''
-              }
-              ${
-                canDelete
-                  ? `<button
-                      type="button"
-                      data-profile-action="delete"
-                      data-profile-name="${escapeHtml(p.name)}"
-                      ${disableRow ? 'disabled' : ''}
-                      title="删除此账号配置"
-                      class="p-1.5 rounded-lg border border-border/50 bg-bg/80 hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 active:scale-95 transition shrink-0 disabled:opacity-50"
-                    >
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
-                    </button>`
-                  : ''
-              }
+              ${menuHtml}
             </div>`;
         })
         .join('');
@@ -381,16 +410,16 @@
 
     async function deleteProfile(name, force = false) {
       if (!name || state.deletingProfile) return;
-      if (name === state.currentProfile) {
-        showToast('不能删除当前正在使用的账号，请先切换到其他账号', true);
-        return;
-      }
+      const targetInfo = (state.profiles || []).find((p) => p && p.name === name);
+      const isIsolated = !targetInfo || targetInfo.isolated !== false;
       if (!force) {
-        const ok = window.confirm(
-          `确定删除账号「${profileDisplayName(name)}」吗？\n将移除其独立配置目录与登录凭证（不影响其他账号及本地项目文件）。`
-        );
+        const confirmMsg = isIsolated
+          ? `确定删除账号「${profileDisplayName(name)}」吗？\n将移除其独立配置目录与登录凭证（不影响其他账号及本地项目文件）。`
+          : `确定从账号列表移除账号「${profileDisplayName(name)}」吗？\n将停止该账号并从列表隐藏（不会删除本机默认配置与本地项目文件）。`;
+        const ok = window.confirm(confirmMsg);
         if (!ok) return;
       }
+      const isCurClient = name === state.currentProfile || (state.currentProfile === 'default' && name === 'agy');
       state.deletingProfile = name;
       renderProfileList();
       try {
@@ -412,6 +441,28 @@
         if (state.sessionsByProfile) state.sessionsByProfile.delete(name);
         if (state.lastSessionByProfile) state.lastSessionByProfile.delete(name);
         state.deletingProfile = '';
+        if (isCurClient) {
+          const nextProfile = data.current_profile || '';
+          const nextEmail = data.current_email || '';
+          if (nextProfile) {
+            _applyOptimisticProfileView(nextProfile, nextEmail);
+            state.switchingToProfile = nextProfile;
+            state.switchingToSessionId = '';
+            if (!sendWs({ type: 'switch_profile', profile: nextProfile })) {
+              state.switchingToProfile = '';
+            }
+            loadSidebarSessions(true);
+          } else {
+            state.currentProfile = 'default';
+            state.currentProfileEmail = '';
+            state.currentSessionId = '';
+            state.sessionsCache = [];
+            state.archivedSessionsCache = [];
+            state.isBusy = false;
+            persistCurrentView();
+            renderSidebarSessions({ force: true });
+          }
+        }
         await loadProfiles();
         showToast(`已删除账号: ${profileDisplayName(name)}`);
       } catch (err) {

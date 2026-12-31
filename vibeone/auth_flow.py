@@ -199,6 +199,7 @@ class ProfileAuthFlowManager:
             home_path = config.REAL_HOME
 
         await self._cancel_active_for_profile(prof)
+        if hasattr(self.pool, "unhide_profile"): self.pool.unhide_profile(prof)
         self._prune_old_flows()
 
         flow_id = f"auth_{uuid.uuid4().hex[:12]}"

@@ -263,14 +263,15 @@ sys.exit(0)
              mock.patch.object(config, "REAL_HOME", self.tmp_path):
             listed = {p["name"]: p for p in config.list_agy_profiles("agy_test")}
             self.assertTrue(listed["agy_tmp"]["deletable"])
+            self.assertTrue(listed["agy_tmp"]["isolated"])
             self.assertTrue(listed["codex_tmp"]["deletable"])
+            self.assertTrue(listed["codex_tmp"]["isolated"])
             if "codex" in listed:
-                self.assertFalse(listed["codex"]["deletable"])
+                self.assertTrue(listed["codex"]["deletable"])
+                self.assertFalse(listed["codex"]["isolated"])
 
             with self.assertRaises(ValueError):
-                await pool.delete_profile("agy_test")
-            with self.assertRaises(ValueError):
-                await pool.delete_profile("codex")
+                await pool.delete_profile("nonexistent_profile")
 
             confirm = await pool.delete_profile("agy_tmp", force=False)
             self.assertFalse(confirm["ok"])
@@ -280,6 +281,7 @@ sys.exit(0)
             res_agy = await pool.delete_profile("agy_tmp", force=True)
             self.assertTrue(res_agy["ok"])
             self.assertEqual(res_agy["backend"], "agy")
+            self.assertEqual(res_agy["mode"], "dir")
             self.assertFalse(agy_test.exists())
             self.assertTrue((real_ssh / "id_test").is_file())
             fake_mgr.stop.assert_awaited_once()
@@ -288,8 +290,57 @@ sys.exit(0)
             res_codex = await pool.delete_profile("codex_tmp")
             self.assertTrue(res_codex["ok"])
             self.assertEqual(res_codex["backend"], "codex")
+            self.assertEqual(res_codex["mode"], "dir")
             self.assertFalse(codex_test.exists())
             self.assertTrue((real_skills / "demo.txt").is_file())
+
+    async def test_delete_default_and_current_profiles_hides_without_removing_host_files(self):
+        codex_dir = self.tmp_path / ".codex"
+        codex_dir.mkdir(parents=True)
+        (codex_dir / "config.toml").write_text("keep = true\n", encoding="utf-8")
+        iso_profiles_dir = self.tmp_path / "isolated_profiles"
+        agy2_dir = iso_profiles_dir / "agy2"
+        agy2_tok = agy2_dir / ".gemini/antigravity-cli/antigravity-oauth-token"
+        agy2_tok.parent.mkdir(parents=True)
+        agy2_tok.write_text(json.dumps({"token": {"access_token": "tok2"}, "id_token_email": "two@example.com"}), encoding="utf-8")
+        codex_profiles_dir = self.tmp_path / "codex_profiles"
+        codex_profiles_dir.mkdir()
+
+        with mock.patch.object(config, "AGY_PROFILES_DIR", iso_profiles_dir), \
+             mock.patch.object(config, "CODEX_PROFILES_DIR", codex_profiles_dir), \
+             mock.patch.object(config, "REAL_HOME", self.tmp_path), \
+             mock.patch.object(config, "resolve_codex_binary", return_value="/usr/local/bin/codex"), \
+             mock.patch.object(config, "read_agy_auth", return_value={"token": {"access_token": "host"}, "id_token_email": "host@example.com"}):
+            pool = ProfileManagerPool(str(self.tmp_path), self.store)
+            pool.current_profile = "codex"
+            res_codex = await pool.delete_profile("codex")
+            self.assertTrue(res_codex["ok"])
+            self.assertEqual(res_codex["mode"], "hide")
+            self.assertTrue(res_codex["was_current"])
+            self.assertEqual(res_codex["current_profile"], "agy2")
+            self.assertEqual(pool.current_profile, "agy2")
+            self.assertTrue((codex_dir / "config.toml").is_file())
+            names = [p["name"] for p in pool.get_profiles_info()]
+            self.assertNotIn("codex", names)
+
+            res_agy_cur = await pool.delete_profile("agy2")
+            self.assertTrue(res_agy_cur["ok"])
+            self.assertEqual(res_agy_cur["mode"], "dir")
+            self.assertTrue(res_agy_cur["was_current"])
+            self.assertEqual(res_agy_cur["current_profile"], "agy")
+            self.assertEqual(pool.current_profile, "agy")
+            self.assertFalse(agy2_dir.exists())
+
+            res_host_agy = await pool.delete_profile("agy")
+            self.assertTrue(res_host_agy["ok"])
+            self.assertEqual(res_host_agy["mode"], "hide")
+            self.assertTrue(res_host_agy["was_current"])
+            self.assertEqual(res_host_agy["current_profile"], "")
+            self.assertEqual(pool.current_profile, "default")
+            self.assertEqual(pool.get_profiles_info(), [])
+
+            pool.unhide_profile("codex")
+            self.assertIn("codex", [p["name"] for p in pool.get_profiles_info()])
 
     async def test_agy_default_profile_login_keeps_keychain_when_no_token_file(self):
         fake_agy = self._make_fake_cli(
