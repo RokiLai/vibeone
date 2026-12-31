@@ -494,3 +494,5 @@
     .composer-collab-btn:active { transform: scale(0.95); }
     .composer-collab-btn.hidden { display: none; }
     @media (max-width: 639px) { .composer-collab-btn { padding: 0 8px; gap: 4px; font-size: 12.5px; } .composer-collab-btn .collab-active-dot:not(.hidden) { display: inline-block; } }
+    /* Unified top bar height across sidebar brand header, chat header, and home header */
+    #sidebar > div:first-child, #app > div > header { min-height: calc(max(0.5rem, env(safe-area-inset-top)) + 50px); padding-bottom: 0.625rem; border-bottom-color: rgba(35, 47, 70, 0.8); }
