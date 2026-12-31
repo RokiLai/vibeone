@@ -101,8 +101,17 @@ def configure(upgrade):
 
 
 def identity(pid):
+    if sys.platform.startswith("linux"):
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+            start_ticks = stat.rsplit(")", 1)[1].split()[19]
+            cmd = query("ps", "-ww", "-p", str(pid), "-o", "command=")
+            return f"{start_ticks} {cmd}" if cmd else ""
+        except (OSError, IndexError):
+            return ""
+    env = dict(os.environ, LC_ALL="C")
     result = sp.run(["ps", "-ww", "-p", str(pid), "-o", "lstart=,command="],
-                    stdout=sp.PIPE, text=True)
+                    stdout=sp.PIPE, text=True, env=env)
     return result.stdout.strip()
 
 

@@ -223,6 +223,11 @@ class ServiceDetectionTest(unittest.TestCase):
             self.app["Path"] = lambda name: root / Path(name).relative_to("/proc")
             self.assertEqual(self.app["listeners"](self.port), {98765})
             self.assertEqual(self.app["listeners"](self.port + 1), set())
+            (root / "98765/stat").write_text(
+                "98765 (py (1)) S 1 " + "0 " * 17 + "424242 0\n")
+            self.app["query"].return_value = "python -m uvicorn server:app"
+            self.assertEqual(self.app["identity"](98765), "424242 python -m uvicorn server:app")
+            self.assertEqual(self.app["identity"](99999), "")
 
     def test_systemd_scopes(self):
         self.app["sys"].platform = "linux"
