@@ -245,7 +245,7 @@
 
       const reworkHtml = openReworkTid === t.task_id
         ? `<div class="pt-1.5 space-y-1.5" data-collab-rework-box="${escapeHtml(t.task_id)}">` +
-          `<textarea rows="2" data-collab-rework-input="${escapeHtml(t.task_id)}" placeholder="输入返工要求..." class="w-full rounded-xl border border-border bg-bg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none resize-none"></textarea>` +
+          `<textarea rows="2" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" data-collab-rework-input="${escapeHtml(t.task_id)}" placeholder="输入返工要求..." class="w-full rounded-xl border border-border bg-bg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none resize-none"></textarea>` +
           `<div class="flex justify-end"><button type="button" data-collab-rework-submit="${escapeHtml(t.task_id)}" class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs text-white font-medium active:scale-95 transition">发送返工</button></div>` +
           '</div>'
         : '';

@@ -345,10 +345,10 @@
       const form = el('form', { 'data-role': 'login-form', className: 'flex flex-col gap-3' });
       listen(form, 'submit', handleVerify);
       form.appendChild(makeField(t('邮箱地址'), {
-        type: 'email', 'data-role': 'email-input', placeholder: t('输入邮箱地址...'), value: state.email,
+        type: 'email', autocomplete: 'username', 'data-role': 'email-input', placeholder: t('输入邮箱地址...'), value: state.email,
       }, (v) => { state.email = v; }));
       form.appendChild(makeField(t('邀请码（首次注册填写）'), {
-        type: 'text', 'data-role': 'invite-input', placeholder: t('如有邀请码请填写'), value: state.invite,
+        type: 'text', autocomplete: 'off', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-form-type': 'other', 'data-role': 'invite-input', placeholder: t('如有邀请码请填写'), value: state.invite,
       }, (v) => { state.invite = v; }));
 
       const sendBtn = el('button', {
@@ -364,7 +364,7 @@
       if (state.challengeId) {
         const verifyBox = el('div', { 'data-role': 'verify-section', className: 'flex flex-col gap-2 pt-2 border-t border-border/60' });
         verifyBox.appendChild(makeField(t('验证码'), {
-          type: 'text', inputmode: 'numeric', 'data-role': 'code-input', placeholder: t('输入验证码...'), value: state.code,
+          type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', 'data-role': 'code-input', placeholder: t('输入验证码...'), value: state.code,
         }, (v) => { state.code = v; }));
         const verifyBtn = el('button', {
           type: 'submit',

@@ -172,7 +172,7 @@
         return (
           '<label class="collab-member-field collab-member-wide">' +
           '<span class="collab-member-label">工作目录</span>' +
-          `<input type="text" class="collab-member-input" data-collab-member-field="workdir" list="projects-${esc(profile)}" data-profile="${esc(profile)}" value="${esc(draft.workdir)}" placeholder="留空继承主会话目录"${dis} />` +
+          `<input type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" class="collab-member-input" data-collab-member-field="workdir" list="projects-${esc(profile)}" data-profile="${esc(profile)}" value="${esc(draft.workdir)}" placeholder="留空继承主会话目录"${dis} />` +
           '</label>' +
           `<datalist id="projects-${esc(profile)}">${projects.map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist>`
         );
@@ -196,7 +196,7 @@
             return (
               `<div class="flex flex-wrap items-center gap-1.5 min-w-0" data-collab-project-row="${idx}">` +
               '<div class="flex-1 min-w-0">' +
-              `<input type="text" class="collab-member-input" data-collab-project-field="workdir" data-profile="${esc(profile)}" data-index="${idx}" list="projects-${esc(profile)}" value="${esc(dir)}" placeholder="输入或选择项目绝对路径"${dis} />` +
+              `<input type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" class="collab-member-input" data-collab-project-field="workdir" data-profile="${esc(profile)}" data-index="${idx}" list="projects-${esc(profile)}" value="${esc(dir)}" placeholder="输入或选择项目绝对路径"${dis} />` +
               '</div>' +
               '<div class="w-24 shrink-0">' +
               `<select class="collab-member-input" data-collab-project-field="access" data-profile="${esc(profile)}" data-index="${idx}" aria-label="项目权限"${dis}>` +

@@ -13,10 +13,14 @@
       <div id="dir-shortcuts" class="px-3 pt-2.5 pb-1.5 flex items-center gap-1.5 overflow-x-auto shrink-0"></div>
 
       <!-- Manual Path Bar -->
-      <form id="dir-path-form" class="px-3 py-1.5 flex items-center gap-1.5 shrink-0">
+      <form id="dir-path-form" autocomplete="off" class="px-3 py-1.5 flex items-center gap-1.5 shrink-0">
         <input
           id="dir-path-input"
           type="text"
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          data-form-type="other"
           placeholder="/path/to/project"
           class="flex-1 min-w-0 rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
         />
@@ -87,6 +91,10 @@
         <input
           id="model-search"
           type="search"
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          data-form-type="other"
           placeholder="搜索模型名称或 ID..."
           class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
         />
@@ -138,9 +146,9 @@
       <div id="fb-shortcuts" class="px-3 pt-2.5 pb-1 flex items-center gap-1.5 overflow-x-auto shrink-0"></div>
 
       <!-- Path Bar -->
-      <form id="fb-path-form" class="px-3 py-1.5 flex items-center gap-1.5 shrink-0">
+      <form id="fb-path-form" autocomplete="off" class="px-3 py-1.5 flex items-center gap-1.5 shrink-0">
         <button id="btn-fb-up" type="button" class="px-2.5 py-1.5 rounded-xl border border-border bg-bg hover:bg-card text-xs text-slate-200 disabled:opacity-40 shrink-0" title="返回上级目录">↑ 上级</button>
-        <input id="fb-path-input" type="text" placeholder="/path/to/directory" class="flex-1 min-w-0 rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none" />
+        <input id="fb-path-input" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="/path/to/directory" class="flex-1 min-w-0 rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none" />
         <button type="submit" class="px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-slate-800 text-xs text-slate-200 shrink-0">前往</button>
       </form>
 
@@ -149,7 +157,7 @@
 
       <!-- Filter & Sort Controls -->
       <div class="px-3 py-1.5 border-y border-border/70 bg-bg/40 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-        <input id="fb-filter-input" type="search" placeholder="过滤当前目录文件名..." class="flex-1 min-w-0 max-w-xs rounded-lg border border-border/80 bg-bg px-2.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none" />
+        <input id="fb-filter-input" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="过滤当前目录文件名..." class="flex-1 min-w-0 max-w-xs rounded-lg border border-border/80 bg-bg px-2.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none" />
         <div class="flex items-center gap-1.5 shrink-0">
           <div class="inline-flex rounded-lg border border-border/80 bg-bg p-0.5 text-[11px]">
             <button type="button" data-fb-sort="name" class="fb-sort-btn px-2 py-0.5 rounded-md text-slate-300 hover:text-white transition">名称</button>

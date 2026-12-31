@@ -144,6 +144,10 @@
         <input
           id="sidebar-search"
           type="search"
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          data-form-type="other"
           placeholder="搜索当前账号的项目、会话或消息全文..."
           class="w-full rounded-xl border border-border/80 bg-bg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
         />
@@ -326,7 +330,7 @@
             <div id="image-preview-row" class="hidden flex items-center gap-2 overflow-x-auto px-4 pt-3 pb-1"></div>
 
             <!-- Text Input -->
-            <textarea id="prompt-input" rows="1" placeholder="有问题，随便问" class="composer-textarea w-full resize-none bg-transparent text-slate-100 placeholder-slate-500 focus:outline-none max-h-36 overflow-y-auto"></textarea>
+            <textarea id="prompt-input" rows="1" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="有问题，随便问" class="composer-textarea w-full resize-none bg-transparent text-slate-100 placeholder-slate-500 focus:outline-none max-h-36 overflow-y-auto"></textarea>
 
             <!-- Spacious Minimal Bottom Bar: + upload, Borderless Model + Level, Mode, Collab, Send/Stop -->
             <div class="composer-bar flex items-center justify-between gap-2">

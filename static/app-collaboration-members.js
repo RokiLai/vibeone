@@ -120,7 +120,7 @@
           }
           return `<select class="collab-member-input" data-collab-member-field="model" data-profile="${esc(profile)}"${dis}>${opts.join('')}</select>`;
         }
-        return `<input type="text" class="collab-member-input" data-collab-member-field="model" data-profile="${esc(profile)}" value="${esc(draft.model)}" placeholder="留空自动选择"${dis} />`;
+        return `<input type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" class="collab-member-input" data-collab-member-field="model" data-profile="${esc(profile)}" value="${esc(draft.model)}" placeholder="留空自动选择"${dis} />`;
       }
 
       function renderPanel(profile, choice, draft, disabled) {
@@ -133,7 +133,7 @@
           : (
             '<label class="collab-member-field collab-member-wide">' +
             '<span class="collab-member-label">工作目录</span>' +
-            `<input type="text" class="collab-member-input" data-collab-member-field="workdir" list="projects-${esc(profile)}" data-profile="${esc(profile)}" value="${esc(draft.workdir)}" placeholder="留空继承主会话目录"${choice.device_id ? " readonly" : dis} />` +
+            `<input type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" class="collab-member-input" data-collab-member-field="workdir" list="projects-${esc(profile)}" data-profile="${esc(profile)}" value="${esc(draft.workdir)}" placeholder="留空继承主会话目录"${choice.device_id ? " readonly" : dis} />` +
             '</label>' +
             `<datalist id="projects-${esc(profile)}">${(choice.projects || []).map(path => `<option value="${esc(path)}"></option>`).join('')}</datalist>`
           );
@@ -143,11 +143,11 @@
           '<div class="collab-member-grid">' +
           '<label class="collab-member-field">' +
           '<span class="collab-member-label">成员名称</span>' +
-          `<input type="text" class="collab-member-input" data-collab-member-field="name" data-profile="${esc(profile)}" value="${esc(draft.name)}" placeholder="默认使用账号名"${dis} />` +
+          `<input type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" class="collab-member-input" data-collab-member-field="name" data-profile="${esc(profile)}" value="${esc(draft.name)}" placeholder="默认使用账号名"${dis} />` +
           '</label>' +
           '<label class="collab-member-field">' +
           '<span class="collab-member-label">角色分工</span>' +
-          `<input type="text" class="collab-member-input" data-collab-member-field="role" data-profile="${esc(profile)}" value="${esc(draft.role)}" placeholder="如：前端开发、代码复核"${dis} />` +
+          `<input type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" class="collab-member-input" data-collab-member-field="role" data-profile="${esc(profile)}" value="${esc(draft.role)}" placeholder="如：前端开发、代码复核"${dis} />` +
           '</label>' +
           '<label class="collab-member-field">' +
           '<span class="collab-member-label">指定模型</span>' +

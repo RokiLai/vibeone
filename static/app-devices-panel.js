@@ -237,6 +237,10 @@
       const input = el('input', {
         className: 'vap-input',
         type: 'text',
+        autocomplete: 'off',
+        'data-1p-ignore': '',
+        'data-lpignore': 'true',
+        'data-form-type': 'other',
         placeholder: t('授权码（如 XXXX-XXXX-XXXX）'),
         value: state.code,
         disabled: state.busy || Boolean(state.preview),
@@ -314,7 +318,9 @@
       }
       if (state.renameId === d.binding_id) {
         const inp = el('input', {
-          className: 'vap-input', type: 'text', value: state.renameVal,
+          className: 'vap-input', type: 'text', autocomplete: 'off',
+          'data-1p-ignore': '', 'data-lpignore': 'true', 'data-form-type': 'other',
+          value: state.renameVal,
           placeholder: t('输入新的设备名称'), 'data-device-rename-input': d.binding_id,
         });
         on(inp, 'input', (e) => { state.renameVal = e.target.value; });
