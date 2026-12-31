@@ -12,6 +12,7 @@ SCRIPTS = ("app-i18n-dict-account-panel.js", "app-i18n-dict-devices.js", "app-de
            "app-account-panel.js", "app-account-workspace.js", "app-account-entry.js")
 PAGE = """<!DOCTYPE html><html lang="en"><meta charset="utf-8"><body data-vibeone-relay="1">
 <div id="offline-overlay"><div><h1>Offline</h1><p id="offline-detail"></p><button id="btn-offline-retry"></button></div></div>
+<div id="empty-state"></div><div id="composer-card"></div>
 <button id="btn-settings-security"></button>
 <script>
 const state={booted:false}, calls=[], base={host_id:'h1',binding_id:'b1',name:'Desk',client_trusted:true,online:true,status:'active'};
@@ -53,18 +54,16 @@ window.addEventListener('load',async()=>{
     role('recovery-confirm-checkbox').click();role('recovery-continue-btn').click();await wait();
   }
   if(MODE==='multiple'){
-    check(!calls.length && document.querySelectorAll('[data-device-connect]').length===2,'picker');
-    check(!el('[data-device-connect="pending"]') && !el('[data-device-connect="untrusted"]'),'trust gate');
-    el('[data-device-connect="b2"]').click();await wait();
-  }
-  if(MODE==='mismatch'){
+    check(calls.join(',')==='b1,h1,socket,boot','auto_enter_first_online '+calls.join(','));
+    check(!el('dialog[open]') && state.booted,'boot_multiple');
+  }else if(MODE==='mismatch'){
     check(!state.booted && !calls.includes('socket') && el('.vap-banner-error'),'mismatch');
     role('close-btn').click();await wait();
     check(el('[data-relay-account]').textContent==='Choose a work device','signed-in welcome');
   }else if(MODE==='empty'){
-    check(!calls.length && el('[data-devices-toggle-add]'),'no host');
+    check(!calls.length && !el('dialog[open]') && el('#empty-state button'),'empty_workspace');
   }else{
-    check(calls.join(',')===(MODE==='multiple'?'b2,h2':'b1,h1')+',socket,boot','routing '+calls.join(','));
+    check(calls.join(',')==='b1,h1,socket,boot','routing '+calls.join(','));
     check(!el('dialog[open]') && state.booted,'boot');
   }
   document.body.dataset.result='pass';

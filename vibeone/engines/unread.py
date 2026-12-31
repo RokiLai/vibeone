@@ -149,6 +149,8 @@ class EngineUnreadMixin:
         return True
 
     async def broadcast_unread_update(self) -> None:
+        from ..relay_push import schedule_relay_device_summary
+        schedule_relay_device_summary()
         if not hasattr(self, "broadcast"):
             return
         await self.broadcast(

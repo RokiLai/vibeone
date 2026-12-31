@@ -4,9 +4,11 @@
 
   let devices = [];
   let remoteProfiles = new Map();
+  let deviceSummaries = new Map();
   let loadingIds = new Set();
   let museEnabled = false;
   let refreshInFlight = null;
+  let eventSource = null;
 
   const t = (zh) => (document.documentElement.lang === 'en'
     ? (global.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN?.[zh] || global.__VIBEONE_ZH_TO_EN?.[zh] || zh)
@@ -43,11 +45,14 @@
     return profileLabel ? `${devName} / ${profileLabel}` : devName;
   }
 
-  function deviceHeaderHtml(name, online, isCur) {
+  function deviceHeaderHtml(name, online, isCur, unreadCount = 0) {
     const dot = online ? '#34d399' : '#64748b';
+    const unreadBadge = !isCur && online && unreadCount > 0 && typeof buildProfileUnreadBadgeHtml === 'function'
+      ? buildProfileUnreadBadgeHtml(unreadCount)
+      : '';
     const badge = isCur
       ? `<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-200 border border-blue-500/35 shrink-0">${escapeHtml(t('当前'))}</span>`
-      : (!online ? `<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-slate-700/70 text-slate-400 shrink-0">${escapeHtml(t('离线'))}</span>` : '');
+      : (!online ? `<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-slate-700/70 text-slate-400 shrink-0">${escapeHtml(t('离线'))}</span>` : unreadBadge);
     return `
       <div class="flex items-center justify-between gap-1.5 px-1.5 pt-1.5 pb-1">
         <span class="flex items-center gap-1.5 min-w-0">
@@ -65,6 +70,12 @@
       ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
       : '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
     const sub = p.logged_in ? (p.email || '已登录') : '未登录';
+    const busyTag = Number(p.busy_count) > 0
+      ? `<span class="ml-1 text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/35 shrink-0">${Number(p.busy_count)} ${escapeHtml(t('运行中'))}</span>`
+      : '';
+    const unreadTag = typeof buildProfileUnreadBadgeHtml === 'function'
+      ? buildProfileUnreadBadgeHtml(p.unread_count)
+      : '';
     return `
       <button type="button" data-remote-binding="${escapeHtml(d.binding_id)}" data-remote-profile="${escapeHtml(p.name)}"
         class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] bg-bg/80 hover:bg-card border border-border/50 text-slate-200 transition">
@@ -72,9 +83,39 @@
           ${tag}
           <span class="font-medium shrink-0">${escapeHtml(name)}</span>
           <span class="text-[10px] opacity-80 ml-1 truncate">${escapeHtml(sub)}</span>
+          ${busyTag}${unreadTag}
         </span>
         <span class="text-[10px] shrink-0 text-slate-400">${escapeHtml(t('切换'))}</span>
       </button>`;
+  }
+
+  function getRemoteUnreadTotal() {
+    if (!isReady()) return 0;
+    const activeBindingId = global.VibeAccountWorkspace?.credential?.bindingId || '';
+    const activeDeviceId = global.VibeAccountWorkspace?.credential?.deviceId || '';
+    let total = 0;
+    const seenHosts = new Set();
+    devices.forEach(d => {
+      if (!d || d.binding_id === activeBindingId || !d.online || d.status !== 'active') return;
+      seenHosts.add(d.host_id);
+      const pushed = deviceSummaries.get(d.host_id);
+      if (pushed && pushed.online) {
+        total += Math.max(0, Number(pushed.unread) || 0);
+        return;
+      }
+      const list = remoteProfiles.get(d.binding_id) || [];
+      list.forEach(p => {
+        if (p && p.name !== 'muse' && p.backend !== 'muse') {
+          total += Math.max(0, Number(p.unread_count) || 0);
+        }
+      });
+    });
+    deviceSummaries.forEach((s, hostId) => {
+      if (!seenHosts.has(hostId) && hostId !== activeDeviceId && s && s.online) {
+        total += Math.max(0, Number(s.unread) || 0);
+      }
+    });
+    return total;
   }
 
   function renderHierarchy(box, currentRowsHtml, addBtnsHtml) {
@@ -109,6 +150,10 @@
         return;
       }
       const list = (remoteProfiles.get(d.binding_id) || []).filter(p => p && p.name !== 'muse' && p.backend !== 'muse');
+      const pushed = deviceSummaries.get(d.host_id);
+      const devUnread = pushed && pushed.online
+        ? Math.max(0, Number(pushed.unread) || 0)
+        : list.reduce((acc, p) => acc + Math.max(0, Number(p.unread_count) || 0), 0);
       let bodyHtml = '';
       if (list.length) {
         bodyHtml = list.map(p => renderRemoteAccountRow(d, p)).join('');
@@ -124,7 +169,7 @@
       }
       parts.push(`
         <div class="space-y-1 pb-2 border-b border-border/50" data-device-group="${escapeHtml(d.binding_id)}">
-          ${deviceHeaderHtml(d.name, true, false)}
+          ${deviceHeaderHtml(d.name, true, false, devUnread)}
           <div class="pl-2 space-y-1">${bodyHtml}</div>
         </div>`);
     });
@@ -181,8 +226,67 @@
     return true;
   }
 
-  async function refresh() {
+  function applyEventMessage(ev) {
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.type === 'snapshot' && ev.devices && typeof ev.devices === 'object') {
+      Object.entries(ev.devices).forEach(([hostId, info]) => {
+        if (!info || typeof info !== 'object') return;
+        deviceSummaries.set(hostId, {
+          online: Boolean(info.online),
+          unread: Math.max(0, Number(info.unread) || 0),
+          busy: Math.max(0, Number(info.busy) || 0),
+        });
+        const dev = devices.find(d => d.host_id === hostId);
+        if (dev) dev.online = Boolean(info.online);
+      });
+      if (typeof renderProfileList === 'function') renderProfileList();
+      if (typeof global.refreshAllUnreadBadges === 'function') global.refreshAllUnreadBadges();
+    } else if (ev.type === 'device_presence' && ev.device_id) {
+      const online = Boolean(ev.online);
+      const prev = deviceSummaries.get(ev.device_id) || { unread: 0, busy: 0 };
+      deviceSummaries.set(ev.device_id, online ? { online: true, unread: prev.unread, busy: prev.busy } : { online: false, unread: 0, busy: 0 });
+      const dev = devices.find(d => d.host_id === ev.device_id);
+      if (dev) {
+        dev.online = online;
+        if (!online) remoteProfiles.delete(dev.binding_id);
+      } else if (online) {
+        refresh({ fetchProfiles: false });
+      }
+      if (typeof renderProfileList === 'function') renderProfileList();
+      if (typeof global.refreshAllUnreadBadges === 'function') global.refreshAllUnreadBadges();
+    } else if (ev.type === 'device_summary' && ev.device_id) {
+      deviceSummaries.set(ev.device_id, {
+        online: true,
+        unread: Math.max(0, Number(ev.unread) || 0),
+        busy: Math.max(0, Number(ev.busy) || 0),
+      });
+      const dev = devices.find(d => d.host_id === ev.device_id);
+      if (dev) dev.online = true;
+      if (typeof renderProfileList === 'function') renderProfileList();
+      if (typeof global.refreshAllUnreadBadges === 'function') global.refreshAllUnreadBadges();
+    }
+  }
+
+  function ensureEventStream() {
+    if (eventSource || typeof global.EventSource !== 'function' || !isReady()) return;
+    try {
+      const es = new global.EventSource('/relay/v2/account/events', { withCredentials: true });
+      es.onmessage = (e) => {
+        try { applyEventMessage(JSON.parse(e.data)); } catch (_) {}
+      };
+      es.onerror = () => {
+        if (es.readyState === global.EventSource.CLOSED) {
+          eventSource = null;
+        }
+      };
+      eventSource = es;
+    } catch (_) {}
+  }
+
+  async function refresh(opts = {}) {
     if (!isReady()) return;
+    ensureEventStream();
+    const fetchProfiles = opts.fetchProfiles !== false;
     if (refreshInFlight) return refreshInFlight;
     refreshInFlight = (async () => {
       try {
@@ -201,7 +305,7 @@
         if (typeof renderProfileList === 'function') renderProfileList();
 
         const others = devices.filter(d => d.status === 'active' && d.online && d.binding_id !== activeBindingId);
-        if (others.length && api && global.VibeRelayProfiles) {
+        if (fetchProfiles && others.length && api && global.VibeRelayProfiles) {
           others.forEach(d => loadingIds.add(d.binding_id));
           if (typeof renderProfileList === 'function') renderProfileList();
           await Promise.all(others.map(async d => {
@@ -216,6 +320,7 @@
           }));
           if (typeof renderProfileList === 'function') renderProfileList();
         }
+        if (typeof global.refreshAllUnreadBadges === 'function') global.refreshAllUnreadBadges();
       } finally {
         refreshInFlight = null;
       }
@@ -224,11 +329,17 @@
   }
 
   const toggleBtn = document.getElementById('btn-profile-toggle');
-  if (toggleBtn) toggleBtn.addEventListener('click', () => { refresh(); });
+  if (toggleBtn) toggleBtn.addEventListener('click', () => { refresh({ fetchProfiles: true }); });
   const refreshBtn = document.getElementById('btn-sidebar-refresh');
-  if (refreshBtn) refreshBtn.addEventListener('click', () => { refresh(); });
+  if (refreshBtn) refreshBtn.addEventListener('click', () => { refresh({ fetchProfiles: true }); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && isReady()) {
+      ensureEventStream();
+      refresh({ fetchProfiles: false });
+    }
+  });
 
-  global.VibeSidebarWorkspaces = { refresh, syncWorkspaceChrome };
+  global.VibeSidebarWorkspaces = { refresh, syncWorkspaceChrome, getRemoteUnreadTotal, applyEventMessage };
   global.formatRelayProfileHeader = formatHeader;
   global.renderRelayHierarchyProfiles = renderHierarchy;
 })(window);

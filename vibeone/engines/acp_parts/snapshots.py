@@ -355,6 +355,8 @@ class ACPSnapshotsMixin:
         }
 
     async def broadcast_status(self) -> None:
+        from ...relay_push import schedule_relay_device_summary
+        schedule_relay_device_summary()
         if self._client_views is None:
             await self.broadcast(self._build_status_payload(self.session_id))
             return

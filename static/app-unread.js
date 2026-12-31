@@ -30,12 +30,19 @@
       return `<span class="unread-badge unread-badge-sm ml-1" title="${count} 条未读消息">${label}</span>`;
     }
 
+    function getCrossDeviceUnreadTotal() {
+      if (typeof window !== 'undefined' && typeof window.VibeSidebarWorkspaces?.getRemoteUnreadTotal === 'function') {
+        return Math.max(0, Number(window.VibeSidebarWorkspaces.getRemoteUnreadTotal()) || 0);
+      }
+      return 0;
+    }
+
     function renderMobileSidebarUnreadBadge() {
       const btn = $('btn-sidebar-open');
       if (!btn) return;
       if (!btn.classList.contains('relative')) btn.classList.add('relative');
       let badge = $('sidebar-open-unread-badge');
-      const total = Math.max(0, Number(state.unreadTotal) || 0);
+      const total = Math.max(0, Number(state.unreadTotal) || 0) + getCrossDeviceUnreadTotal();
       if (total <= 0) {
         if (badge) {
           badge.classList.add('hidden');
@@ -67,6 +74,7 @@
           otherUnread += Math.max(0, Number(byProf[prof]) || 0);
         }
       });
+      otherUnread += getCrossDeviceUnreadTotal();
       let badge = $('profile-toggle-unread-badge');
       if (otherUnread <= 0) {
         if (badge) {
@@ -94,7 +102,7 @@
     }
 
     function updateDocumentAndAppBadge() {
-      const total = Math.max(0, Number(state.unreadTotal) || 0);
+      const total = Math.max(0, Number(state.unreadTotal) || 0) + getCrossDeviceUnreadTotal();
       if (typeof document !== 'undefined') {
         document.title = total > 0 ? `(${formatUnreadBadgeCount(total)}) VibeOne` : 'VibeOne';
       }
@@ -136,6 +144,13 @@
       renderMobileSidebarUnreadBadge();
       updateDocumentAndAppBadge();
     }
+
+    function refreshAllUnreadBadges() {
+      renderProfileToggleUnreadBadge();
+      renderMobileSidebarUnreadBadge();
+      updateDocumentAndAppBadge();
+    }
+    if (typeof window !== 'undefined') window.refreshAllUnreadBadges = refreshAllUnreadBadges;
 
     function clearLocalSessionUnread(sid, profile) {
       const cleanSid = String(sid || '').trim();

@@ -272,6 +272,7 @@ class RelayBridgeClient:
             self.connected = True
             self.pair_code = str(msg.get("pair_code") or "")
             self.pair_expires_at = int(msg.get("expires_at") or 0)
+            from .relay_push import schedule_relay_device_summary; schedule_relay_device_summary(force=True)
             logger.info("Relay connected (device_id=%s)", self.identity.device_id)
             return
         if mtype == "pair_code":

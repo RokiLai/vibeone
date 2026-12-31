@@ -34,7 +34,7 @@ from vibeone.engines import ProfileManagerPool
 from vibeone.host_access import HostAccessMiddleware
 from vibeone.push import WebPushManager
 from vibeone.relay_client import RelayBridgeClient
-from vibeone.relay_push import make_relay_push_notifier
+from vibeone.relay_push import make_relay_push_notifier, register_relay_summary_reporter
 from vibeone.restart import _spawn_launchd_restart, make_deferred_restart_trigger
 from vibeone.routes.auth import _PASSKEY_CHALLENGES, _PASSKEY_CHALLENGE_TTL, build_auth_router
 from vibeone.routes.files import (
@@ -136,6 +136,7 @@ async def lifespan(app: FastAPI):
             if relay_bridge is not None:
                 app.state.relay_bridge = relay_bridge
                 push_manager.set_relay_notifier(make_relay_push_notifier(relay_bridge))
+                register_relay_summary_reporter(relay_bridge, lambda: manager)
                 relay_bridge.start()
             yield
         if relay_bridge is not None:

@@ -17,6 +17,10 @@
   function remember(id) {
     chosen = id;
     try { sessionStorage.setItem(storageKey, id); } catch (_) {}
+    try {
+      if (id && id !== 'picker') localStorage.setItem(storageKey, id);
+      else localStorage.removeItem(storageKey);
+    } catch (_) {}
   }
   function takePendingSession() {
     try {
@@ -88,6 +92,8 @@
         state.currentProfile = targetProf;
         try { if (typeof persistCurrentView === 'function') persistCurrentView(); } catch (_) {}
       }
+      const composer = document.querySelector('#composer-card');
+      if (composer) composer.inert = false;
       await checkAuthAndBoot();
       if (!state.booted) throw new Error('Workspace unavailable');
       remember(device.binding_id);
@@ -110,8 +116,12 @@
     if (!automatic || state.booted || opening) return;
     automatic = false;
     const candidates = devices.filter(eligible);
-    if (chosen) return candidates.find(d => d.binding_id === chosen);
-    if (candidates.length === 1) return candidates[0];
+    if (chosen && chosen !== 'muse') {
+      const matched = candidates.find(d => d.binding_id === chosen);
+      if (matched) return matched;
+    }
+    if (chosen === 'muse') return;
+    if (candidates.length >= 1) return candidates[0];
   }
 
   async function land(devices, sessionId, cancelled) {
@@ -120,14 +130,18 @@
     currentLogin = sessionId;
     const device = choose(devices);
     if (device) return device;
-    if (typeof VibeRelayMuse === 'undefined' || !VibeRelayMuse.accountStatus) return;
-    const status = await VibeRelayMuse.accountStatus();
+    let status = null;
+    if (typeof VibeRelayMuse !== 'undefined' && VibeRelayMuse.accountStatus) {
+      try { status = await VibeRelayMuse.accountStatus(); } catch (_) { status = null; }
+    }
     if (cancelled() || opening || state.booted) return;
-    if (!status.enabled) {
+    if (!status || !status.enabled) {
       if (!devices.some(eligible)) showUnavailable(devices);
       return;
     }
     cloud = true;
+    const composer = document.querySelector('#composer-card');
+    if (composer) composer.inert = false;
     VibeRelay.disconnect();
     VibeRelayMuse.useAccount(status);
     state.currentProfile = 'muse';
@@ -168,9 +182,12 @@
       setup.onclick = () => openSettingsModal('muse');
       empty.append(setup);
     }
-    document.querySelector('#composer-card').inert = true;
+    const composer = document.querySelector('#composer-card');
+    if (composer) composer.inert = true;
     state.manualClose = true;
-    hideOfflineOverlay();
+    if (typeof hideOfflineOverlay === 'function') hideOfflineOverlay();
+    if (typeof els !== 'undefined' && els.authOverlay) els.authOverlay.classList.add('hidden');
+    if (typeof initWebPush === 'function') initWebPush();
     closePanel();
   }
 
@@ -242,6 +259,8 @@
       VibeTransport.useAccountHost(device.host_id);
       await VibeRelay.connectAccount();
       remember(device.binding_id);
+      const composer = document.querySelector('#composer-card');
+      if (composer) composer.inert = false;
       state.booted = true;
       state.manualClose = false;
       hideOfflineOverlay();
@@ -286,6 +305,8 @@
       unavailable = false;
       remember('muse');
       VibeRelayMuse.useAccount(status);
+      const composer = document.querySelector('#composer-card');
+      if (composer) composer.inert = false;
       state.booted = true;
       state.manualClose = false;
       hideOfflineOverlay();
@@ -307,7 +328,7 @@
   }
 
   async function restore() {
-    try { chosen = sessionStorage.getItem(storageKey) || ''; } catch (_) {}
+    try { chosen = sessionStorage.getItem(storageKey) || localStorage.getItem(storageKey) || ''; } catch (_) {}
     const qs = new URLSearchParams(location.search);
     const qsDevice = (qs.get('device') || '').trim();
     const qsCloud = qs.get('cloud') === '1';
@@ -327,9 +348,12 @@
     if (typeof VibeRelay !== 'undefined' && VibeRelay.purgeLegacyCredentials) {
       VibeRelay.purgeLegacyCredentials();
     }
-    const en = document.documentElement.lang === 'en';
-    showOfflineOverlay(en ? global.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN['登录账号或连接工作设备。'] : '登录账号或连接工作设备。');
-    document.querySelector('#offline-overlay h1').textContent = 'VibeOne Relay';
+    const showRelayLandingOverlay = () => {
+      const en = document.documentElement.lang === 'en';
+      showOfflineOverlay(en ? global.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN['登录账号或连接工作设备。'] : '登录账号或连接工作设备。');
+      const h1 = document.querySelector('#offline-overlay h1');
+      if (h1) h1.textContent = 'VibeOne Relay';
+    };
     try {
       const account = await global.createPasskeyAccountApi().me();
       currentLogin = account.sessions?.find(session => session.current)?.session_id || '';
@@ -354,8 +378,10 @@
           if (state.booted || unavailable) return true;
         } catch (_) {}
       }
+      showRelayLandingOverlay();
       openPanel();
     } catch (err) {
+      showRelayLandingOverlay();
       if (chosen) openPanel();
     }
     return true;
@@ -378,7 +404,26 @@
     enter() { automatic = !state.booted && chosen !== 'picker'; },
     choose, land, connect, leave, restore, logout,
     closed(code) {
-      if (code === 4003 && state.booted && credential) leave();
+      if (code !== 4003 || !state.booted || !credential) return;
+      const curBinding = credential.bindingId;
+      global.createPasskeyAccountApi?.().me().then(async () => {
+        try {
+          const res = await global.createDevicesApi?.().list();
+          const list = Array.isArray(res && res.devices) ? res.devices : [];
+          const dev = list.find(d => d.binding_id === curBinding);
+          if (!dev || dev.status === 'revoked') {
+            leave();
+            return;
+          }
+          // Host is merely offline / restarting: stay in workspace instead of kicking to account modal
+          if (typeof els !== 'undefined' && els.connDot) {
+            els.connDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+          }
+          global.VibeSidebarWorkspaces?.refresh?.();
+        } catch (_) {}
+      }).catch((err) => {
+        if (err && err.code === 'unauthorized') leave();
+      });
     },
   };
 })(window);
