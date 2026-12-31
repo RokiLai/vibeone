@@ -23,7 +23,14 @@ UPLOADS_DIR = BASE_DIR / "uploads"
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 CODEX_MODEL_CACHE_DIR = BASE_DIR / ".cache" / "codex_models"
 RELAY_IDENTITY_PATH = BASE_DIR / ".cache" / "relay_identity.json"
-VIBEONE_RELAY_URL = os.environ.get("VIBEONE_RELAY_URL", "").strip()
+_DEFAULT_RELAY_URL = "wss://vibeone.rokilai.online"
+_RAW_RELAY_URL = os.environ.get("VIBEONE_RELAY_URL")
+if _RAW_RELAY_URL is None:
+    VIBEONE_RELAY_URL = _DEFAULT_RELAY_URL
+elif _RAW_RELAY_URL.strip().lower() in ("", "off", "none", "disabled", "false", "0"):
+    VIBEONE_RELAY_URL = ""
+else:
+    VIBEONE_RELAY_URL = _RAW_RELAY_URL.strip()
 VIBEONE_RELAY_PUBLIC_URL = (
     os.environ.get("VIBEONE_RELAY_PUBLIC_URL", "").strip()
     or "https://vibeone.rokilai.online"

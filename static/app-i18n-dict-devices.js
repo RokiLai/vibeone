@@ -2,6 +2,8 @@
 window.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN = Object.freeze(Object.assign({}, window.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN || {}, {
   '绑定账号': 'Link account',
   '工作设备绑定': 'Work device linking',
+  '中继服务地址': 'Relay server',
+  '如需自建中继服务，请修改 .env 中的 VIBEONE_RELAY_URL 后重启服务。': 'To use a self-hosted Relay, update VIBEONE_RELAY_URL in .env and restart.',
   '同一账号登录的手机或浏览器均可直接连接本机。': 'Any phone or browser signed in to this account can connect to this computer directly.',
   '用手机在「设置 → Relay 账号中心 → 添加设备」中扫码或输入授权码。请勿分享给他人。': 'On your phone, open Settings → Relay account center → Add Device, then scan or enter the code. Keep it private.',
   '绑定后，登录同一账号的手机或浏览器即可远程访问本机工作台。': 'Once linked, any phone or browser signed in to the same account can access this workspace remotely.',
