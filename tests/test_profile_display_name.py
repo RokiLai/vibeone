@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
-SCRIPTS = ["i18n-dict", "composer-cards", "profiles", "handoff", "profile-login"]
+SCRIPTS = ["i18n-dict", "composer-cards", "profile-display", "profiles", "handoff", "profile-login"]
 PRELUDE = """
 const nodes = {};
 function $(id) {
@@ -47,17 +47,22 @@ CASES = {
             await loadProfiles();
             const html = $('profile-list').innerHTML;
             check(html.includes('data-profile-name="default"'), 'button ID');
-            check(!visible(html).includes('default') && visible(html).includes('agy'), 'list');
-            check(html.includes('unread-3') && html.includes('当前'), 'badge/current');
-            check(html.includes('data-profile-name="muse"') === relay, 'relay');
-            check(header.textContent === 'agy · a@example.org', 'header');
+            check(!visible(html).includes('default') && !visible(html).includes('agy') && visible(html).includes('a@example.org'), 'list');
+            check(html.includes('title="账号: default"'), 'list tooltip');
+            check(html.includes('a@example.org</span>unread-3') && html.includes('bg-blue-600/25 border border-blue-500/45'), 'badge/current');
+            check(!html.includes('data-profile-name="muse"'), 'standalone Muse excluded from host rows');
+            check(header.textContent === 'a@example.org', 'header');
             check(state.currentProfile === 'default', 'legacy state');
         }
         profiles = [{...legacy, name:'agy', email:'b@example.org'}];
         await loadProfiles();
-        check(header.textContent === 'agy · b@example.org', 'alias email');
+        check(header.textContent === 'b@example.org', 'alias email');
         check(requests.at(-1)[0].endsWith('?profile=default'), 'profile query');
-        state.currentProfileEmail = '';
+        profiles = [{...legacy, name:'agy', email:''}, {name:'pending', logged_in:false, email:'stale@example.org'}, {name:'duplicate', logged_in:true, email:'b@example.org', duplicate_of:'default'}];
+        await loadProfiles();
+        const fallback = visible($('profile-list').innerHTML);
+        check(fallback.includes('agy') && fallback.includes('pending') && fallback.includes('未登录（点击登录）'), 'fallback labels');
+        check(!fallback.includes('stale@example.org') && fallback.includes('重复'), 'signed out and duplicate');
         renderProfileHeader();
         check(header.textContent === '账号: agy', 'without email');
         state.profiles = [];
@@ -80,7 +85,12 @@ CASES = {
         await openHandoffModal('default');
         check($('handoff-source-meta').textContent.includes('来自 agy'), 'source');
         const options = $('handoff-profile-list').innerHTML;
-        check(options.includes('data-handoff-profile="default"') && visible(options).includes('agy'), 'target');
+        check(options.includes('data-handoff-profile="default"') && !visible(options).includes('agy') && visible(options).includes('a@example.org'), 'target');
+        check(options.includes('title="账号: default"'), 'handoff tooltip');
+        state.profiles.push({name:'fallback', logged_in:true}, {name:'pending', logged_in:false});
+        await openHandoffModal('default');
+        const fallback = $('handoff-profile-list').innerHTML;
+        check(visible(fallback).includes('fallback') && !visible(fallback).includes('pending'), 'handoff fallback and eligibility');
         result = {target_profile:'default',target_session_id:'new'};
         await submitHandoff();
         const body = requests.at(-1)[1];

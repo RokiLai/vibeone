@@ -69,7 +69,7 @@ class AccountMuseTests(unittest.TestCase):
                 self.assertIn('data-result="pass"', body, body)
 
     def test_host_profiles_exclude_muse_when_standalone(self):
-        scripts = '\n'.join((ROOT/'static'/f).read_text() for f in ('app-muse-relay.js', 'app-profiles.js'))
+        scripts = '\n'.join((ROOT/'static'/f).read_text() for f in ('app-muse-relay.js', 'app-profile-display.js', 'app-profiles.js'))
         harness = """<!doctype html><body data-vibeone-relay="1">
         <span id="profile-current-label"></span><div id="profile-list"></div>
         <script>

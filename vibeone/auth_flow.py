@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import config
+from . import auth_dedupe, config
 from .engines.pool import ProfileManagerPool
 
 logger = config.logger
@@ -79,6 +79,10 @@ class ProfileAuthFlow:
     task: Optional[asyncio.Task] = None
     output_lines: List[str] = field(default_factory=list)
     cancelled: bool = False
+    discarding_credentials: bool = False
+    previous_email: Optional[str] = None
+    new_profile_dir: Optional[Path] = None
+    agy_credential_versions: Dict[Path, Optional[Tuple[int, int, int]]] = field(default_factory=dict)
 
     def to_public_dict(self) -> Dict[str, Any]:
         return {
@@ -103,18 +107,10 @@ class ProfileAuthFlowManager:
     def __init__(self, pool: ProfileManagerPool):
         self.pool = pool
         self._flows: Dict[str, ProfileAuthFlow] = {}
+        self._dedupe_lock: Optional[asyncio.Lock] = None
 
     def _prune_old_flows(self) -> None:
-        if len(self._flows) <= MAX_RETAINED_FLOWS:
-            return
-        terminal = [
-            f
-            for f in self._flows.values()
-            if f.status in ("succeeded", "failed", "cancelled")
-        ]
-        terminal.sort(key=lambda f: f.updated_at)
-        for f in terminal[: max(0, len(self._flows) - MAX_RETAINED_FLOWS)]:
-            self._flows.pop(f.flow_id, None)
+        auth_dedupe.prune_flows(self._flows, MAX_RETAINED_FLOWS)
 
     @staticmethod
     def _build_env_for_home(
@@ -163,6 +159,7 @@ class ProfileAuthFlowManager:
         if not prof:
             raise ValueError("请输入账号名称")
 
+        await auth_dedupe.wait_for_cleanup(self._dedupe_lock, self._flows.values(), prof)
         req_backend = str(backend or "").strip().lower()
         if req_backend == "codex":
             is_codex = True
@@ -172,6 +169,7 @@ class ProfileAuthFlowManager:
             is_codex = config.is_codex_profile(prof)
 
         codex_home_str: Optional[str] = None
+        new_dir = auth_dedupe.new_profile_directory(prof, "codex" if is_codex else "agy", create_if_missing)
         if not is_codex:
             if prof == config.CODEX_PROFILE_NAME or (config.CODEX_PROFILES_DIR / prof).is_dir():
                 raise ValueError(f"账号名 {prof} 已被 Codex 账号占用")
@@ -208,6 +206,8 @@ class ProfileAuthFlowManager:
             profile=prof,
             backend="codex" if is_codex else "agy",
             needs_code_input=(not is_codex),
+            new_profile_dir=new_dir,
+            previous_email=auth_dedupe.account_email(prof, "codex" if is_codex else "agy"),
             message="正在启动 Codex 设备码登录..." if is_codex else "正在生成 Google OAuth 登录链接...",
         )
         self._flows[flow_id] = flow
@@ -304,7 +304,12 @@ class ProfileAuthFlowManager:
         return rc, lines
 
     async def _finish_login_and_reload(self, flow: ProfileAuthFlow) -> None:
-        flow.status = "reloading"
+        if self._dedupe_lock is None:
+            self._dedupe_lock = asyncio.Lock()
+        async with self._dedupe_lock:
+            if await auth_dedupe.reject_duplicate_login(flow, auth_dedupe.pending_new_profiles(self._flows.values())):
+                return
+            flow.status = "reloading"
         flow.message = f"登录成功，正在热重载账号 {flow.profile}..."
         flow.updated_at = time.time()
         try:
@@ -334,17 +339,7 @@ class ProfileAuthFlowManager:
         env = self._build_env_for_home(home_dir, codex_home=codex_home)
         try:
             if logout_first:
-                logout_proc = await asyncio.create_subprocess_exec(
-                    codex_bin,
-                    "logout",
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.STDOUT,
-                    env=env,
-                )
-                try:
-                    await asyncio.wait_for(logout_proc.wait(), timeout=10.0)
-                except asyncio.TimeoutError:
-                    await self._terminate_proc(logout_proc)
+                await auth_dedupe.logout_before_login(codex_bin, env, self._terminate_proc)
 
             if flow.cancelled:
                 return
@@ -394,6 +389,7 @@ class ProfileAuthFlowManager:
         agy_bin: str,
         home_dir: str,
     ) -> None:
+        flow.agy_credential_versions = auth_dedupe.agy_credential_versions(flow.profile)
         is_real_home = Path(home_dir).resolve() == config.REAL_HOME.resolve()
         force_file = not (is_real_home and not config.get_profile_token_file(flow.profile).is_file())
         env = self._build_env_for_home(home_dir, force_file_token_storage=force_file)
@@ -482,6 +478,8 @@ class ProfileAuthFlowManager:
         flow = self._flows.get(flow_id)
         if not flow:
             raise KeyError("登录会话不存在")
+        if flow.discarding_credentials:
+            return flow.to_public_dict()
         flow.cancelled = True
         if flow.status in ("starting", "awaiting_user", "submitting"):
             flow.status = "cancelled"

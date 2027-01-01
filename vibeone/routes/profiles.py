@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 from .. import config, quota
+from ..auth_dedupe import annotate_duplicate_profiles
 from ..schemas import (
     DeleteProfileRequest,
     PushSubscribeRequest,
@@ -81,7 +82,7 @@ def build_profiles_router(
         return {
             "current_profile": active_prof,
             "busy_count": busy_count,
-            "profiles": manager.get_profiles_info(active_profile=active_prof),
+            "profiles": annotate_duplicate_profiles(manager.get_profiles_info(active_profile=active_prof)),
         }
 
     @router.post("/api/profile/switch")
