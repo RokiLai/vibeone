@@ -67,4 +67,10 @@ window.__VIBEONE_ZH_TO_EN = Object.assign(window.__VIBEONE_ZH_TO_EN || {}, {
   '重新登录': 'Sign in again',
   '热重载': 'Hot reload',
   '删除账号': 'Delete account',
+  '目录操作': 'Directory actions',
+  '批量归档': 'Batch archive',
+  '设为常驻': 'Pin directory',
+  '取消常驻': 'Unpin directory',
+  '常驻目录': 'Pinned directory',
+  '移除目录': 'Remove directory',
 });

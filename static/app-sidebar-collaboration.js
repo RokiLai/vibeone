@@ -166,47 +166,9 @@
       return ordered;
     }
 
-    function _parentMatchesQuery(group, q) {
-      if (!q) return true;
-      const fields = [
-        group.parent_title,
-        group.parent_id,
-        group.parent_profile,
-        _collabProfileLabel(group.parent_profile),
-      ];
-      return fields.some((f) => f && String(f).toLowerCase().includes(q));
-    }
-
-    function _childMatchesQuery(child, q, activeHits) {
-      if (!q) return true;
-      if (!child.remote && child.session_id && activeHits && typeof activeHits.has === 'function' && activeHits.has(child.session_id)) {
-        return true;
-      }
-      const st = _collabStatusInfo(child.status);
-      const fields = [
-        child.title,
-        child.task_id,
-        child.session_id,
-        child.profile,
-        _collabProfileLabel(child.profile),
-        child.device_name,
-        child.device_id,
-        child.workdir,
-        _collabWorkdirLabel(child.workdir),
-        child.status,
-        st.zh,
-        st.en,
-        child.remote ? 'remote' : '',
-        child.remote ? '远程' : '',
-      ];
-      return fields.some((f) => f && String(f).toLowerCase().includes(q));
-    }
-
-    function getSidebarCollabFolderView(rawQ, activeHits) {
+    function getSidebarCollabFolderView() {
       const entry = _getCollabFolderEntry();
       if (!entry.hasGroups) return null;
-      const cleanQ = String(rawQ || '').trim();
-      const q = cleanQ.toLowerCase();
       const groups = [];
       const uniqueKeys = new Set();
       const activeKeys = new Set();
@@ -219,13 +181,7 @@
         if (!rawGroup || typeof rawGroup !== 'object') continue;
         const deduped = _dedupeGroupChildren(rawGroup.children);
         if (!deduped.length) continue;
-        const parentHit = q ? _parentMatchesQuery(rawGroup, q) : true;
-        const matched = q
-          ? (parentHit ? deduped : deduped.filter((item) => _childMatchesQuery(item.child, q, activeHits)))
-          : deduped;
-        if (!matched.length) continue;
-
-        const items = matched.map(({ key, child }) => {
+        const items = deduped.map(({ key, child }) => {
           uniqueKeys.add(key);
           const st = _collabStatusInfo(child.status);
           if (st.approval) approvalKeys.add(key);
@@ -238,16 +194,13 @@
             String(child.session_id) === curSid &&
             (!childProf || !curProf || childProf === curProf);
           if (isCurrent) hasCurrent = true;
-          const hit = !child.remote && child.session_id && activeHits && typeof activeHits.get === 'function'
-            ? activeHits.get(child.session_id) : null;
-          return { key, child, isCurrent, hit };
+          return { key, child, isCurrent };
         });
 
         groups.push({ group: rawGroup, items });
       }
 
       return {
-        rawQ: cleanQ,
         groups,
         totalUniqueChildren: uniqueKeys.size,
         approvalCount: approvalKeys.size,
@@ -265,8 +218,7 @@
       if (!view || !view.totalUniqueChildren || !mountTarget || typeof document === 'undefined' || typeof document.createElement !== 'function') {
         return;
       }
-      const isSearching = Boolean(view.rawQ);
-      const expanded = isSearching || Boolean(typeof state !== 'undefined' && state && state.collabFolderExpanded);
+      const expanded = Boolean(typeof state !== 'undefined' && state && state.collabFolderExpanded);
       const isCollapsed = !expanded;
       const folderTitle = _collabFolderText('协作会话', 'Collaboration Sessions');
       const folderHint = _collabFolderText(
@@ -360,7 +312,7 @@
           const listWrap = document.createElement('div');
           listWrap.className = 'space-y-0.5';
 
-          entry.items.forEach(({ key, child, isCurrent, hit }) => {
+          entry.items.forEach(({ key, child, isCurrent }) => {
             const clickKey = `${gIdx}:${key}`;
             _collabFolderChildMeta.set(clickKey, { group: grp, child });
             const st = _collabStatusInfo(child.status);
@@ -407,10 +359,6 @@
             const metaLine = metaParts.length
               ? `<div class="mt-0.5 pl-3 text-[10px] text-slate-500 truncate">${_collabFolderEsc(metaParts.join(' · '))}</div>`
               : '';
-            const snippetHtml =
-              hit && hit.snippet && typeof highlightSearchSnippet === 'function' && typeof formatMatchTypeLabel === 'function'
-                ? `<div class="mt-1 pl-3 text-[11px] leading-snug text-slate-400 line-clamp-2 break-words"><span class="inline-block text-[10px] px-1 rounded bg-slate-800/90 text-slate-300 border border-border/60 mr-1">${_collabFolderEsc(formatMatchTypeLabel(hit.match_type))}</span>${highlightSearchSnippet(hit.snippet, view.rawQ)}</div>`
-                : '';
 
             itemBtn.innerHTML = `
               <div class="flex items-center justify-between gap-2 min-w-0">
@@ -422,7 +370,6 @@
                 ${statusPill}
               </div>
               ${metaLine}
-              ${snippetHtml}
             `;
 
             rowWrap.appendChild(itemBtn);
@@ -441,8 +388,7 @@
 
     function handleSidebarCollabClick(action, btn) {
       if (action === 'toggle-collab-folder') {
-        const rawQ = (typeof els !== 'undefined' && els && els.sidebarSearch ? (els.sidebarSearch.value || '') : '').trim();
-        if (!rawQ && typeof state !== 'undefined' && state) {
+        if (typeof state !== 'undefined' && state) {
           state.collabFolderExpanded = !state.collabFolderExpanded;
           if (typeof renderSidebarSessions === 'function') renderSidebarSessions({ force: true });
         }

@@ -286,7 +286,6 @@
         renderProfileHeader();
         renderProfileList();
         if (changed) {
-          resetFullTextSearchState({ retrigger: true });
           loadProfiles();
         }
       }

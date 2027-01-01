@@ -25,6 +25,7 @@
     "app-sidebar-workspaces.js",
     "app-sidebar-search.js",
     "app-sidebar-actions.js",
+    "app-sidebar-dir-menu.js",
     "app-sidebar.js",
     "app-chat-math.js",
     "app-chat-alerts.js",

@@ -192,29 +192,15 @@
         try {
           if (typeof syncStateBeforeForceReload === 'function') syncStateBeforeForceReload();
         } catch (_) {}
-        const refreshAssets = async () => {
-          try {
-            if (typeof window !== 'undefined' && 'caches' in window && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-              const keys = await caches.keys();
-              await Promise.all(
-                (keys || []).map((k) => Promise.resolve(caches.open(k)).then((c) => c.delete('/')).catch(() => {}))
-              );
-            }
-          } catch (_) {}
-          try {
-            if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-              const reg = await navigator.serviceWorker.getRegistration();
-              if (reg && typeof reg.update === 'function') {
-                await Promise.race([
-                  Promise.resolve(reg.update()).catch(() => {}),
-                  new Promise((r) => setTimeout(r, 500)),
-                ]);
-              }
-            }
-          } catch (_) {}
+        // Clear only the cached shell document (fast, local); the browser itself
+        // re-checks sw.js on navigation, so no need to block on reg.update().
+        const clearShell = async () => {
+          if (typeof window === 'undefined' || !('caches' in window)) return;
+          const keys = await caches.keys();
+          await Promise.all((keys || []).map((k) => caches.open(k).then((c) => c.delete('/')).catch(() => {})));
         };
         try {
-          await Promise.race([refreshAssets(), new Promise((r) => setTimeout(r, 800))]);
+          await Promise.race([clearShell(), new Promise((r) => setTimeout(r, 150))]);
         } catch (_) {}
         window.location.reload();
       });

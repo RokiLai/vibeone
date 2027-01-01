@@ -335,7 +335,6 @@
         if (typeof renderProfileHeader === 'function') renderProfileHeader();
         if (typeof renderProfileList === 'function') renderProfileList();
         if (changed) {
-          if (typeof resetFullTextSearchState === 'function') resetFullTextSearchState({ retrigger: true });
           if (typeof loadProfiles === 'function') loadProfiles();
         }
       }

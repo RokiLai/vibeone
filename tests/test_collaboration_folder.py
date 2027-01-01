@@ -40,6 +40,7 @@ def _load_sidebar_scripts() -> str:
         "app-sidebar-collaboration.js",
         "app-sidebar-search.js",
         "app-sidebar-actions.js",
+        "app-sidebar-dir-menu.js",
         "app-sidebar.js",
     )
     return "\n".join((ROOT / "static" / name).read_text(encoding="utf-8") for name in order)
@@ -55,22 +56,20 @@ def _build_browser_html(setup_js: str, test_js: str) -> str:
   <button id="btn-sidebar-refresh" type="button"></button>
   <button id="btn-lang-en" type="button" data-lang-choice="en">EN</button>
   <button id="btn-lang-zh" type="button" data-lang-choice="zh">ZH</button>
-  <div id="sidebar-actions-section"><input id="sidebar-search" type="search" value="" /></div>
+  <div id="sidebar-actions-section"></div>
   <div id="sidebar-sessions"></div>
 </aside>
 <script>
 const $ = id => document.getElementById(id);
 const els = {{
-  sidebar: $('sidebar'), sidebarSearch: $('sidebar-search'), sidebarSessions: $('sidebar-sessions'),
-  settingsModal: null, archivedSearch: null, settingsArchivedList: null,
+  sidebar: $('sidebar'), sidebarSessions: $('sidebar-sessions'),
+  settingsModal: null, settingsArchivedList: null,
   settingsArchivedCount: null, busyBadge: null,
 }};
 const state = {{
   currentProfile: 'agy2', currentSessionId: 'parent_1', currentWorkdir: '/tmp/proj',
   isBusy: false, pendingPermissions: new Map(), sessionsLoaded: false,
   sessionsCache: [], archivedSessionsCache: [], sessionsByProfile: new Map(),
-  sidebarSearchQuery: '', sidebarSearchProfile: '', sidebarSearchLoading: false, sidebarSearchHits: new Map(),
-  archivedSearchQuery: '', archivedSearchProfile: '', archivedSearchLoading: false, archivedSearchHits: new Map(),
   batchArchiveDir: null, batchSelectedIds: new Set(), batchBusy: false,
   collapsedDirs: new Set(), expandedDirs: new Set(), runningSectionCollapsed: false,
 }};
@@ -150,7 +149,7 @@ class CollaborationFolderSidebarTest(unittest.TestCase):
         sidebar_js = (ROOT / "static" / "app-sidebar.js").read_text(encoding="utf-8")
         harness = f"""
 const regularSessionIds = [];
-const els = {{ settingsModal: null, sidebarSearch: {{ value: '' }}, sidebarSessions: {{ innerHTML: '', appendChild() {{}} }} }};
+const els = {{ settingsModal: null, sidebarSessions: {{ innerHTML: '', appendChild() {{}} }} }};
 const state = {{
   currentSessionId: 'parent_1', currentWorkdir: '/tmp/proj', currentProfile: 'agy2',
   showCollaborationChildren: true, isBusy: false, pendingPermissions: new Map(),
@@ -160,7 +159,6 @@ const state = {{
     {{ session_id: 'child_1', cwd: '/tmp/proj', title: 'Child Flagged', updated_at: 40, is_collaboration_child: true }},
     {{ session_id: 'child_2', cwd: '/tmp/proj', title: 'Child Unflagged', updated_at: 50 }},
   ],
-  sidebarSearchQuery: '', sidebarSearchProfile: '', sidebarSearchHits: new Map(), sidebarSearchLoading: false,
   batchArchiveDir: null, batchSelectedIds: new Set(), collapsedDirs: new Set(), expandedDirs: new Set(),
 }};
 const window = {{ getVibeOneLang: () => 'zh' }};
@@ -205,7 +203,7 @@ recordSidebarCollaborationData({{
     ],
   }}],
 }});
-const view = getSidebarCollabFolderView('', new Map());
+const view = getSidebarCollabFolderView();
 renderSidebarSessions();
 print(JSON.stringify({{
   folderMode: isSidebarCollabFolderMode(),
@@ -245,17 +243,7 @@ let mockGroups = [
   },
 ];
 function apiFetch(url) {
-  if (url.startsWith('/api/sessions/search')) {
-    const qs = new URLSearchParams(url.split('?')[1] || '');
-    const q = (qs.get('q') || '').toLowerCase();
-    const hits = q.includes('普通开发')
-      ? [{ session_id: 'normal_1', cwd: '/tmp/proj', title: '普通开发会话', snippet: '普通开发内容', match_type: 'user', match_count: 1, updated_at: 25 }]
-      : [];
-    return Promise.resolve({
-      ok: true, status: 200,
-      json: async () => ({ current_profile: 'agy2', results: hits, hidden_collaboration_children: 1, include_children: false }),
-    });
-  }
+  if (url.startsWith('/api/sessions/search')) throw new Error('unexpected search request');
   if (url.startsWith('/api/sessions')) {
     return Promise.resolve({
       ok: true, status: 200,
@@ -356,40 +344,12 @@ folder.querySelector('[data-sb-action="toggle-collab-folder"]').click();
 await wait(20);
 check(document.getElementById('sidebar-collab-folder').getAttribute('data-collab-collapsed') === '1', 'collapsed back');
 
-els.sidebarSearch.value = 'Mac-Mini-Worker';
-scheduleSidebarSearch();
-await wait(260);
-check(regularIds().length === 0, 'no regular sessions for remote device search');
+check(!document.getElementById('sidebar-search'), 'no search box');
+check(typeof scheduleSidebarSearch === 'undefined', 'no search scheduler');
+check(JSON.stringify(regularIds().sort()) === JSON.stringify(['normal_1', 'parent_1', 'parent_2']), 'all regular sessions remain');
+renderSidebarSessions({ force: true });
 folder = document.getElementById('sidebar-collab-folder');
-check(Boolean(folder) && folder.getAttribute('data-collab-collapsed') === '0', 'folder auto-expanded on search match');
-check(folder.querySelector('[data-collab-folder-count]').getAttribute('data-collab-folder-count') === '1', 'filtered count 1');
-checkBranches(folder.querySelectorAll('[data-collab-parent-group]'));
-folder.querySelector('[data-sb-action="open-collab-child"][data-task-id="rt1"]').click();
-check(openedCalls.length === 3 && openedCalls[2].group === mockGroups[0] && openedCalls[2].child === mockGroups[0].children[2], 'filtered remote click passes original group/child');
-
-els.sidebarSearch.value = '性能排查主控';
-scheduleSidebarSearch();
-await wait(260);
-folder = document.getElementById('sidebar-collab-folder');
-check(Boolean(folder) && folder.querySelector('[data-collab-folder-count]').getAttribute('data-collab-folder-count') === '2', 'parent title match shows 2 children');
-
-els.sidebarSearch.value = '普通开发';
-scheduleSidebarSearch();
-await wait(260);
-check(!document.getElementById('sidebar-collab-folder'), 'folder hidden when search only matches regular session');
-check(JSON.stringify(regularIds()) === JSON.stringify(['normal_1']), 'regular session shown');
-
-els.sidebarSearch.value = 'completely_unmatched_token';
-scheduleSidebarSearch();
-await wait(260);
-check(!document.getElementById('sidebar-collab-folder'), 'folder hidden on unmatched search');
-check(!els.sidebarSessions.textContent.includes('已隐藏'), 'no legacy hidden hint in folder mode');
-
-els.sidebarSearch.value = '';
-scheduleSidebarSearch();
-await wait(30);
-folder = document.getElementById('sidebar-collab-folder');
-check(Boolean(folder) && folder.getAttribute('data-collab-collapsed') === '1', 'restored collapsed after clearing search');
+check(Boolean(folder) && folder.getAttribute('data-collab-collapsed') === '1', 'still collapsed after re-render');
 check(folder.querySelector('[data-collab-folder-count]').getAttribute('data-collab-folder-count') === '4', 'restored count 4');
 
 folder.querySelector('[data-sb-action="toggle-collab-folder"]').click();

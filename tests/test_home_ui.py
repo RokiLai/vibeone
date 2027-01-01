@@ -117,6 +117,14 @@ class HomeUiTest(unittest.TestCase):
             self.assertIn(marker, html)
         self.assertRegex(html, r'id="btn-brand-reload"[^>]*title="点击强制刷新页面"')
         self.assertRegex(html, r'id="btn-sidebar-home"[^>]*title="返回首页"')
+        self.assertLess(
+            html.index('id="btn-sidebar-home"'),
+            html.index('id="btn-sidebar-refresh"'),
+        )
+        self.assertLess(
+            html.index('id="btn-sidebar-home"'),
+            html.index('id="sidebar-actions-section"'),
+        )
 
         # Mobile-only sidebar shortcut, .hidden override, and short-landscape centering
         self.assertRegex(html, r'id="btn-home-open-sidebar"[^>]*lg:hidden')

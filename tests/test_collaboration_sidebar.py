@@ -1,4 +1,4 @@
-"""Tests for hiding collaboration child sessions in sidebar & search with optional show toggle."""
+"""Tests for hiding collaboration child sessions in sidebar with optional show toggle."""
 
 import json
 import os
@@ -111,11 +111,7 @@ class CollaborationSidebarApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["collaboration_child_count"], 0)
         self.assertEqual(res["archived_collaboration_child_count"], 0)
 
-        search = await server.search_sessions_api(
-            q="shared_keyword", profile="agy2", scope="active", limit=50, _token="test-master-token"
-        )
-        self.assertEqual({r["session_id"] for r in search["results"]}, {"normal_1", "normal_2", "child_active"})
-        self.assertEqual(search["hidden_collaboration_children"], 0)
+        self.assertFalse(hasattr(server, "search_sessions_api"))
 
     async def test_sessions_list_hides_children_by_default_and_shows_when_toggled(self) -> None:
         self._seed_collaboration_tasks()
@@ -147,54 +143,13 @@ class CollaborationSidebarApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown["archived_collaboration_child_count"], 1)
         self.assertTrue(shown["include_children"])
 
-    async def test_sessions_search_hides_children_by_default_and_respects_toggle_and_limit(self) -> None:
+    async def test_collaboration_children_preserve_history_without_search(self) -> None:
         self._seed_collaboration_tasks()
-
-        # Default active search excludes child_active and still fills limit=2 with non-child sessions
-        default_hits = await server.search_sessions_api(
-            q="shared_keyword", profile="agy2", scope="active", limit=2, _token="test-master-token"
-        )
-        self.assertEqual({r["session_id"] for r in default_hits["results"]}, {"normal_1", "normal_2"})
-        self.assertEqual(default_hits["hidden_collaboration_children"], 1)
-        self.assertFalse(default_hits["include_children"])
-
-        # Child-only match returns empty results + hidden count by default
-        child_only = await server.search_sessions_api(
-            q="child_only_token", profile="agy2", scope="active", limit=50, _token="test-master-token"
-        )
-        self.assertEqual(child_only["results"], [])
-        self.assertEqual(child_only["hidden_collaboration_children"], 1)
-
-        # With include_children=True, child-only match appears with flag
-        child_shown = await server.search_sessions_api(
-            q="child_only_token",
-            profile="agy2",
-            scope="active",
-            limit=50,
-            include_children=True,
-            _token="test-master-token",
-        )
-        self.assertEqual([r["session_id"] for r in child_shown["results"]], ["child_active"])
-        self.assertTrue(child_shown["results"][0].get("is_collaboration_child"))
-        self.assertEqual(child_shown["hidden_collaboration_children"], 0)
-        self.assertTrue(child_shown["include_children"])
-
-        # Archived scope also hides archived child by default and shows with include_children=True
-        arc_hidden = await server.search_sessions_api(
-            q="archived_child_token", profile="agy2", scope="archived", limit=50, _token="test-master-token"
-        )
-        self.assertEqual([r["session_id"] for r in arc_hidden["results"]], ["normal_archived"])
-        self.assertEqual(arc_hidden["hidden_collaboration_children"], 1)
-
-        arc_shown = await server.search_sessions_api(
-            q="archived_child_token",
-            profile="agy2",
-            scope="archived",
-            limit=50,
-            include_children=True,
-            _token="test-master-token",
-        )
-        self.assertEqual({r["session_id"] for r in arc_shown["results"]}, {"normal_archived", "child_archived"})
+        for include in (False, True, False):
+            res = await server.get_sessions(profile="agy2", include_children=include, _token="test-master-token")
+            for key, sid in (("sessions", "child_active"), ("archived_sessions", "child_archived")):
+                self.assertEqual(sid in {s["session_id"] for s in res[key]}, include)
+                self.assertTrue(self.store.load_items(sid))
 
     async def test_direct_data_access_switch_and_return_to_parent_preserved(self) -> None:
         self._seed_collaboration_tasks()
@@ -236,7 +191,6 @@ class CollaborationSidebarFrontendTest(unittest.TestCase):
 const renderedIds = [];
 const els = {{
   settingsModal: null,
-  sidebarSearch: {{ value: '' }},
   sidebarSessions: {{ innerHTML: '', appendChild() {{}} }},
 }};
 const state = {{
@@ -250,10 +204,6 @@ const state = {{
     {{ session_id: 'normal_1', cwd: '/tmp/proj', title: 'Normal', updated_at: 20 }},
     {{ session_id: 'child_1', cwd: '/tmp/proj', title: 'Child', updated_at: 30, is_collaboration_child: true }},
   ],
-  sidebarSearchQuery: '',
-  sidebarSearchProfile: '',
-  sidebarSearchHits: new Map(),
-  sidebarSearchLoading: false,
   batchArchiveDir: null,
   batchSelectedIds: new Set(),
   collapsedDirs: new Set(),
@@ -295,7 +245,7 @@ print(JSON.stringify({{ defaultIds, shownIds }}));
         self.assertEqual(out["defaultIds"], ["normal_1"])
         self.assertEqual(set(out["shownIds"]), {"normal_1", "child_1"})
 
-    def test_browser_toggle_search_and_return_to_parent_flow(self) -> None:
+    def test_browser_toggle_and_return_to_parent_flow(self) -> None:
         chrome = _find_browser()
         if not chrome or not os.path.exists(chrome):
             self.skipTest("Headless Chromium not available")
@@ -312,21 +262,19 @@ print(JSON.stringify({{ defaultIds, shownIds }}));
 <style>.hidden{{display:none}}</style>
 <header><span id="header-dir"></span></header>
 <aside id="sidebar"><button id="btn-sidebar-refresh" type="button"></button>
-<div id="sidebar-actions-section"><input id="sidebar-search" type="search" value="" /></div>
+<div id="sidebar-actions-section"></div>
 <div id="sidebar-sessions"></div></aside><main id="chat-list"></main>{collab_tpl}
 <script>
 const $ = id => document.getElementById(id);
 const els = {{
-  sidebar: $('sidebar'), sidebarSearch: $('sidebar-search'), sidebarSessions: $('sidebar-sessions'),
-  chatList: $('chat-list'), settingsModal: null, archivedSearch: null,
+  sidebar: $('sidebar'), sidebarSessions: $('sidebar-sessions'),
+  chatList: $('chat-list'), settingsModal: null,
   settingsArchivedList: null, settingsArchivedCount: null, busyBadge: null,
 }};
 const state = {{
   currentProfile: 'agy2', currentSessionId: 'parent_1', currentWorkdir: '/tmp/proj',
   isBusy: false, pendingPermissions: new Map(), sessionsLoaded: false,
   sessionsCache: [], archivedSessionsCache: [], sessionsByProfile: new Map(),
-  sidebarSearchQuery: '', sidebarSearchProfile: '', sidebarSearchLoading: false, sidebarSearchHits: new Map(),
-  archivedSearchQuery: '', archivedSearchProfile: '', archivedSearchLoading: false, archivedSearchHits: new Map(),
   batchArchiveDir: null, batchSelectedIds: new Set(), batchBusy: false,
   collapsedDirs: new Set(), expandedDirs: new Set(), runningSectionCollapsed: false, itemsById: new Map(),
 }};
@@ -361,17 +309,7 @@ function apiFetch(url) {{
   if (url.startsWith('/api/collaboration')) {{
     return Promise.resolve({{ ok: true, status: 200, json: async () => collabPayload }});
   }}
-  if (url.startsWith('/api/sessions/search')) {{
-    const qs = new URLSearchParams(url.split('?')[1] || '');
-    const inc = qs.get('include_children') === '1';
-    const hits = inc
-      ? [{{ session_id: 'child_1', cwd: '/tmp/proj', title: '子会话实现', snippet: '命中 child_secret', match_type: 'assistant', match_count: 1, updated_at: 40, is_collaboration_child: true }}]
-      : [];
-    return Promise.resolve({{
-      ok: true, status: 200,
-      json: async () => ({{ current_profile: 'agy2', results: hits, hidden_collaboration_children: inc ? 0 : 1, include_children: inc }}),
-    }});
-  }}
+  if (url.startsWith('/api/sessions/search')) throw new Error('unexpected search request');
   if (url.startsWith('/api/sessions')) {{
     const qs = new URLSearchParams(url.split('?')[1] || '');
     const inc = qs.get('include_children') === '1';
@@ -406,24 +344,13 @@ window.addEventListener('load', async () => {{
     check(toggle && !toggle.classList.contains('hidden') && toggle.getAttribute('aria-pressed') === 'false', 'toggle visible & off');
     check(toggle.textContent.includes('协作子会话 (1)'), 'toggle shows count');
 
-    // Search while hidden excludes child and shows hidden hint
-    els.sidebarSearch.value = 'child_secret';
-    scheduleSidebarSearch();
-    await wait(260);
-    check(listIds().length === 0, 'search hides child by default');
-    check(els.sidebarSessions.textContent.includes('已隐藏 1 个协作子会话'), 'search empty hint');
-
-    // Click toggle ON -> reloads sessions + search with include_children=1
+    check(toggle.parentElement.id === 'sidebar-actions-section', 'toggle mounted without search box');
+    check(typeof scheduleSidebarSearch === 'undefined', 'search removed');
     toggle.click();
     await wait(260);
     check(toggle.getAttribute('aria-pressed') === 'true', 'toggle turned on');
-    check(JSON.stringify(listIds()) === JSON.stringify(['child_1']), 'search reveals child when toggled');
     check(Boolean(document.querySelector('[data-collab-child="1"]')), 'child row marked');
-
-    // Clear search -> both parent and child visible; clicking child switches to it
-    els.sidebarSearch.value = '';
-    scheduleSidebarSearch();
-    await wait(30);
+    check(!requestedUrls.some(url => url.startsWith('/api/sessions/search')), 'no search requests');
     check(listIds().includes('parent_1') && listIds().includes('child_1'), 'list shows both when toggled');
     document.querySelector('[data-sb-action="open-session"][data-sid="child_1"]').click();
     check(wsSent.some(m => m.type === 'switch_session' && m.session_id === 'child_1'), 'child session clickable');

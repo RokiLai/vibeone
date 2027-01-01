@@ -1,10 +1,6 @@
     // =========================================================================
     // Sidebar Project-Grouped Sessions Tree (Remote Control Style)
     // =========================================================================
-    const _searchCtrl = {
-      sidebar: { timer: null, abort: null, scope: 'active', inputKey: 'sidebarSearch', prefix: 'sidebarSearch' },
-      archived: { timer: null, abort: null, scope: 'archived', inputKey: 'archivedSearch', prefix: 'archivedSearch' },
-    };
     const _collabChildMetaByProfile = new Map();
 
     function _isEnUiLang() {
@@ -30,21 +26,11 @@
       const prof = String(state.currentProfile || '');
       const meta = _collabChildMetaByProfile.get(prof);
       const cachedCount = (state.sessionsCache || []).filter((s) => s && s.is_collaboration_child).length;
-      const rawQ = (els.sidebarSearch?.value || '').trim();
-      const searchHidden = rawQ && state.sidebarSearchQuery === rawQ ? Number(state.sidebarSearchHiddenChildren || 0) : 0;
-      return Math.max(meta ? Number(meta.active || 0) : 0, cachedCount, searchHidden);
-    }
-
-    function getSidebarHiddenChildHint(rawQ) {
-      if (isShowCollabChildrenEnabled() || (typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode())) return 0;
-      const q = String(rawQ || '').trim();
-      if (!q || state.sidebarSearchQuery !== q) return 0;
-      return Number(state.sidebarSearchHiddenChildren || 0);
+      return Math.max(meta ? Number(meta.active || 0) : 0, cachedCount);
     }
 
     function syncSidebarCollabToggle() {
-      const searchEl = els.sidebarSearch;
-      const parent = searchEl && searchEl.parentElement;
+      const parent = typeof document !== 'undefined' && document.getElementById?.('sidebar-actions-section');
       if (!parent || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
       let btn = typeof document.getElementById === 'function' ? document.getElementById('btn-sidebar-collab-children') : null;
       if (typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode()) {
@@ -61,8 +47,7 @@
         btn.setAttribute('data-sb-action', 'toggle-collab-children');
         btn.setAttribute('data-i18n-skip', '1');
         btn.addEventListener('click', () => setShowCollabChildren(!isShowCollabChildrenEnabled()));
-        if (typeof searchEl.insertAdjacentElement === 'function') searchEl.insertAdjacentElement('afterend', btn);
-        else parent.appendChild(btn);
+        parent.appendChild(btn);
       }
       const showing = isShowCollabChildrenEnabled();
       const count = getSidebarCollabChildCount();
@@ -77,8 +62,8 @@
       const actionText = showing ? (en ? 'Hide' : '隐藏') : (en ? 'Show' : '显示');
       btn.setAttribute('aria-pressed', showing ? 'true' : 'false');
       btn.title = showing
-        ? (en ? 'Hide collaboration child sessions from sidebar and search' : '从侧边栏与搜索中隐藏协作子会话')
-        : (en ? 'Show collaboration child sessions in sidebar and search' : '在侧边栏与搜索中显示协作子会话');
+        ? (en ? 'Hide collaboration child sessions from sidebar' : '从侧边栏中隐藏协作子会话')
+        : (en ? 'Show collaboration child sessions in sidebar' : '在侧边栏中显示协作子会话');
       btn.className = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-[11px] transition active:scale-[0.99] ${
         showing ? 'border-blue-500/45 bg-blue-600/15 hover:bg-blue-600/20 text-blue-200' : 'border-border/70 bg-bg/70 hover:bg-card text-slate-400 hover:text-slate-200'
       }`;
@@ -90,9 +75,7 @@
       syncSidebarCollabToggle();
       if (typeof renderSidebarSessions === 'function') renderSidebarSessions({ force: true });
       if (typeof loadSidebarSessions === 'function') loadSidebarSessions(true);
-      if ((els.sidebarSearch?.value || '').trim()) scheduleSidebarSearch();
-      if ((els.archivedSearch?.value || '').trim()) scheduleArchivedSearch();
-      else if (els.settingsModal && !els.settingsModal.classList.contains('hidden') && state.settingsView === 'archived') {
+      if (els.settingsModal && !els.settingsModal.classList.contains('hidden') && state.settingsView === 'archived') {
         renderArchivedSessionsList();
       }
     }
@@ -106,129 +89,6 @@
           }, 0);
         }
       });
-    }
-
-    function formatMatchTypeLabel(matchType) {
-      const map = { user: '我', assistant: 'AI', tool: '工具', thought: '思考', error: '提示' };
-      return map[matchType] || '内容';
-    }
-
-    function escapeRegExp(str) {
-      return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }
-
-    function highlightSearchSnippet(snippet, rawQuery) {
-      const text = String(snippet || '');
-      if (!text) return '';
-      const terms = Array.from(
-        new Set(
-          String(rawQuery || '')
-            .trim()
-            .split(/\s+/)
-            .filter(Boolean)
-            .slice(0, 6)
-        )
-      ).sort((a, b) => b.length - a.length);
-      if (!terms.length) return escapeHtml(text);
-      const re = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi');
-      let out = '';
-      let lastIdx = 0;
-      let m;
-      while ((m = re.exec(text)) !== null) {
-        if (m.index > lastIdx) out += escapeHtml(text.slice(lastIdx, m.index));
-        out += `<mark class="bg-amber-400/25 text-amber-200 rounded px-0.5">${escapeHtml(m[0])}</mark>`;
-        lastIdx = m.index + m[0].length;
-        if (m[0].length === 0) break;
-      }
-      if (lastIdx < text.length) out += escapeHtml(text.slice(lastIdx));
-      return out;
-    }
-
-    function _clearSearchKind(kind) {
-      const cfg = _searchCtrl[kind];
-      clearTimeout(cfg.timer);
-      cfg.timer = null;
-      if (cfg.abort) {
-        try { cfg.abort.abort(); } catch (_) {}
-        cfg.abort = null;
-      }
-      state[`${cfg.prefix}Query`] = '';
-      state[`${cfg.prefix}Profile`] = '';
-      state[`${cfg.prefix}Loading`] = false;
-      state[`${cfg.prefix}Hits`] = new Map();
-      state[`${cfg.prefix}HiddenChildren`] = 0;
-    }
-
-    function resetFullTextSearchState({ retrigger = false } = {}) {
-      _clearSearchKind('sidebar');
-      _clearSearchKind('archived');
-      if (retrigger) {
-        if ((els.sidebarSearch?.value || '').trim()) scheduleSidebarSearch();
-        if ((els.archivedSearch?.value || '').trim()) scheduleArchivedSearch();
-      }
-    }
-
-    function _scheduleScopedSearch(kind, renderFn) {
-      const cfg = _searchCtrl[kind];
-      const rawQ = (els[cfg.inputKey]?.value || '').trim();
-      clearTimeout(cfg.timer);
-      cfg.timer = null;
-      if (cfg.abort) {
-        try { cfg.abort.abort(); } catch (_) {}
-        cfg.abort = null;
-      }
-      if (!rawQ) {
-        _clearSearchKind(kind);
-        renderFn();
-        return;
-      }
-      const reqProfile = state.currentProfile || '';
-      state[`${cfg.prefix}Loading`] = true;
-      renderFn();
-      cfg.timer = setTimeout(async () => {
-        cfg.timer = null;
-        const ctrl = new AbortController();
-        cfg.abort = ctrl;
-        try {
-          const qs = new URLSearchParams({ q: rawQ, scope: cfg.scope, limit: '50' });
-          if (reqProfile) qs.set('profile', reqProfile);
-          if (kind === 'sidebar' && state.currentSessionId) qs.set('session_id', state.currentSessionId);
-          const folderMode = typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode();
-          if (isShowCollabChildrenEnabled() && (kind !== 'sidebar' || !folderMode)) qs.set('include_children', '1');
-          const res = await apiFetch(`/api/sessions/search?${qs.toString()}`, {
-            credentials: 'same-origin',
-            signal: ctrl.signal,
-          });
-          if (!res.ok) return;
-          const data = await res.json();
-          if (ctrl.signal.aborted || (els[cfg.inputKey]?.value || '').trim() !== rawQ) return;
-          if (state.currentProfile && data.current_profile && data.current_profile !== state.currentProfile) return;
-          const hitsMap = new Map();
-          (data.results || []).forEach((r) => {
-            if (r && r.session_id) hitsMap.set(r.session_id, r);
-          });
-          state[`${cfg.prefix}Query`] = rawQ;
-          state[`${cfg.prefix}Profile`] = data.current_profile || reqProfile;
-          state[`${cfg.prefix}Hits`] = hitsMap;
-          state[`${cfg.prefix}HiddenChildren`] = Number(data.hidden_collaboration_children || 0);
-        } catch (err) {
-          if (err && err.name === 'AbortError') return;
-        } finally {
-          if (cfg.abort === ctrl) {
-            cfg.abort = null;
-            state[`${cfg.prefix}Loading`] = false;
-            renderFn();
-          }
-        }
-      }, 200);
-    }
-
-    function scheduleSidebarSearch() {
-      _scheduleScopedSearch('sidebar', renderSidebarSessions);
-    }
-
-    function scheduleArchivedSearch() {
-      _scheduleScopedSearch('archived', renderArchivedSessionsList);
     }
 
     function exitBatchArchiveMode() {
@@ -254,15 +114,6 @@
       if (!els.settingsArchivedList) return;
       const showChildren = isShowCollabChildrenEnabled();
       const rawList = state.archivedSessionsCache || [];
-      const rawQ = (els.archivedSearch?.value || '').trim();
-      const q = rawQ.toLowerCase();
-      const activeHits =
-        rawQ &&
-        state.archivedSearchQuery === rawQ &&
-        (!state.currentProfile || !state.archivedSearchProfile || state.archivedSearchProfile === state.currentProfile)
-          ? state.archivedSearchHits
-          : new Map();
-
       const groupMap = new Map();
       const seenIds = new Set();
       const addArchived = (s) => {
@@ -279,26 +130,7 @@
         grp.sessions.push(s);
       };
       rawList.forEach(addArchived);
-      if (q && activeHits.size > 0) {
-        activeHits.forEach((hit) => addArchived(hit));
-      }
-
-      let groups = Array.from(groupMap.values());
-      if (q) {
-        groups = groups
-          .map((g) => {
-            const dirMatches = g.dirName.toLowerCase().includes(q) || g.cwd.toLowerCase().includes(q);
-            const matching = dirMatches
-              ? g.sessions
-              : g.sessions.filter(
-                  (s) => String(s.title || '').toLowerCase().includes(q) || activeHits.has(s.session_id)
-                );
-            if (!dirMatches && !matching.length) return null;
-            return { ...g, sessions: matching };
-          })
-          .filter(Boolean);
-      }
-
+      const groups = Array.from(groupMap.values());
       groups.sort((a, b) => {
         const diff = (b.latestTs || 0) - (a.latestTs || 0);
         if (diff !== 0) return diff;
@@ -309,7 +141,6 @@
       const archivedChildCount = Math.max(
         archivedMeta ? Number(archivedMeta.archived || 0) : 0,
         (state.archivedSessionsCache || []).filter((s) => s && s.is_collaboration_child).length,
-        rawQ && state.archivedSearchQuery === rawQ ? Number(state.archivedSearchHiddenChildren || 0) : 0
       );
       const appendArchivedCollabToggle = () => {
         if (!showChildren && archivedChildCount <= 0) return;
@@ -328,12 +159,7 @@
       };
 
       if (!groups.length) {
-        const emptyText =
-          q && state.archivedSearchLoading
-            ? '正在当前账号中全文搜索...'
-            : rawList.length
-            ? '未找到匹配的已归档会话'
-            : '暂无已归档会话';
+        const emptyText = '暂无已归档会话';
         els.settingsArchivedList.innerHTML = `<div class="text-slate-500 text-xs text-center py-8">${emptyText}</div>`;
         appendArchivedCollabToggle();
         return;
@@ -386,21 +212,11 @@
           itemBtn.type = 'button';
           itemBtn.className = 'flex-1 min-w-0 text-left px-2.5 py-2 active:scale-[0.99]';
           const rel = formatRelativeTime(s.archived_at || s.updated_at);
-          const hit = activeHits.get(s.session_id);
-          const snippetHtml =
-            hit && hit.snippet
-              ? `<div class="mt-1 text-[11px] leading-snug text-slate-400 line-clamp-2 break-words"><span class="inline-block text-[10px] px-1 rounded bg-slate-800/90 text-slate-300 border border-border/60 mr-1">${escapeHtml(
-                  formatMatchTypeLabel(hit.match_type)
-                )}</span>${highlightSearchSnippet(hit.snippet, rawQ)}${
-                  hit.match_count > 1 ? `<span class="ml-1 text-[10px] text-slate-500">(${hit.match_count}处)</span>` : ''
-                }</div>`
-              : '';
           itemBtn.innerHTML = `
             <div class="flex items-center justify-between gap-2 min-w-0">
               <span class="text-xs text-slate-300 truncate">${escapeHtml(s.title || '新会话')}</span>
               ${rel ? `<span class="text-[10px] text-slate-500 shrink-0">${escapeHtml(rel)}</span>` : ''}
             </div>
-            ${snippetHtml}
           `;
           itemBtn.addEventListener('click', () => {
             closeSettingsModal();
@@ -446,29 +262,3 @@
       });
       appendArchivedCollabToggle();
     }
-
-    // Mobile sidebar search keyboard ergonomics: collapse non-essential chrome
-    // while typing so the session list gets maximum height, and dismiss keyboard on scroll.
-    if (els.sidebarSearch && els.sidebar) {
-      els.sidebarSearch.addEventListener('focus', () => els.sidebar.classList.add('sidebar-search-focused'));
-      els.sidebarSearch.addEventListener('blur', () => els.sidebar.classList.remove('sidebar-search-focused'));
-      els.sidebarSearch.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) els.sidebarSearch.blur(); });
-    }
-
-    if (els.sidebarSessions && els.sidebarSearch) {
-      let _searchScrollTouchY = null;
-      const _clearSearchTouch = () => { _searchScrollTouchY = null; };
-      els.sidebarSessions.addEventListener('touchstart', (e) => {
-        _searchScrollTouchY = document.activeElement === els.sidebarSearch && e.touches.length === 1 ? e.touches[0].clientY : null;
-      }, { passive: true });
-      els.sidebarSessions.addEventListener('touchmove', (e) => {
-        if (_searchScrollTouchY === null || e.touches.length !== 1) return;
-        if (Math.abs(e.touches[0].clientY - _searchScrollTouchY) > 8) {
-          _searchScrollTouchY = null;
-          if (document.activeElement === els.sidebarSearch) els.sidebarSearch.blur();
-        }
-      }, { passive: true });
-      els.sidebarSessions.addEventListener('touchend', _clearSearchTouch, { passive: true });
-      els.sidebarSessions.addEventListener('touchcancel', _clearSearchTouch, { passive: true });
-    }
-

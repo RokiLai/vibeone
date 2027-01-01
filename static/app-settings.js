@@ -32,7 +32,6 @@
           : (isSecurity ? '管理工作设备绑定与远程授权' : (isMuse ? '自助生成专属 Base URL 与 API Key' : '会话管理、推送通知与账号安全'));
       }
       if (isArchived) {
-        if (els.archivedSearch) els.archivedSearch.value = '';
         renderArchivedSessionsList();
       } else if (isSecurity) {
         if (typeof VibeRelayUi !== 'undefined') {
@@ -67,7 +66,6 @@
     els.btnSettingsSecurity?.addEventListener('click', () => setSettingsView('security'));
     $('btn-settings-muse')?.addEventListener('click', () => setSettingsView('muse'));
     els.btnSettingsBack?.addEventListener('click', () => setSettingsView('main'));
-    els.archivedSearch?.addEventListener('input', scheduleArchivedSearch);
     $('btn-settings-close')?.addEventListener('click', closeSettingsModal);
     els.settingsModal?.addEventListener('click', (e) => {
       if (e.target === els.settingsModal) closeSettingsModal();

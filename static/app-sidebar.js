@@ -5,6 +5,32 @@
     const _sidebarSessionMeta = new Map();
     let _sidebarSwitchFn = null;
 
+    const _residentPending = new Set();
+    async function toggleResidentDir(cwd) {
+      const profile = state.currentProfile;
+      const key = JSON.stringify([profile, cwd]);
+      if (!profile || state.residentDirs?.profile !== profile || _residentPending.has(key)) return;
+      const resident = !state.residentDirs.paths.has(cwd);
+      _residentPending.add(key);
+      try {
+        const res = await apiFetch('/api/sessions/resident-workdir', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile, workdir: cwd, resident }),
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        const data = await res.json();
+        if (state.currentProfile !== profile || data.current_profile !== profile) return;
+        state.residentDirs = { profile, paths: new Set(data.resident_workdirs) };
+        renderSidebarSessions({ force: true });
+        showToast(resident ? '已设为常驻目录，不会自动归档' : '已取消常驻，恢复自动归档');
+      } catch (_) {
+        if (state.currentProfile === profile) showToast('常驻目录设置失败', true);
+      } finally {
+        _residentPending.delete(key);
+        if (state.currentProfile === profile) loadSidebarSessions(true);
+      }
+    }
+
     function _releaseSidebarPointerLock() {
       if (_sidebarPointerTimer) {
         clearTimeout(_sidebarPointerTimer);
@@ -54,8 +80,16 @@
           if (!cwd) return;
           closeSidebar();
           requestNewSession(cwd);
+        } else if (action === 'dir-menu-toggle') {
+          e.stopPropagation();
+          if (typeof toggleSidebarDirMenu === 'function') toggleSidebarDirMenu(btn);
+        } else if (action === 'resident-dir') {
+          e.stopPropagation();
+          if (typeof closeSidebarDirMenus === 'function') closeSidebarDirMenus();
+          toggleResidentDir(btn.getAttribute('data-cwd'));
         } else if (action === 'batch-dir') {
           e.stopPropagation();
+          if (typeof closeSidebarDirMenus === 'function') closeSidebarDirMenus();
           const cwd = btn.getAttribute('data-cwd') || '';
           if (!cwd) return;
           if (state.batchArchiveDir === cwd) {
@@ -68,6 +102,7 @@
           renderSidebarSessions();
         } else if (action === 'remove-dir') {
           e.stopPropagation();
+          if (typeof closeSidebarDirMenus === 'function') closeSidebarDirMenus();
           const meta = _sidebarGroupMeta.get(btn.getAttribute('data-cwd') || '');
           if (meta) removeSidebarWorkdir(meta.cwd, meta.dirName, meta.count);
         } else if (action === 'open-session') {
@@ -106,17 +141,14 @@
       if (els.settingsModal && !els.settingsModal.classList.contains('hidden') && state.settingsView === 'archived') {
         renderArchivedSessionsList();
       }
-      const rawQ = (els.sidebarSearch.value || '').trim();
-      const q = rawQ.toLowerCase();
       const rawList = state.sessionsCache || [];
       if (typeof syncSidebarCollabToggle === 'function') syncSidebarCollabToggle();
-      if (!q && !rawList.length && state.sessionsLoaded === false) {
+      if (!rawList.length && state.sessionsLoaded === false) {
         els.sidebarSessions.innerHTML = '<div class="text-slate-500 text-xs text-center py-8">正在加载工作区与会话...</div>';
         return;
       }
       const collabFolderMode = typeof isSidebarCollabFolderMode === 'function' && isSidebarCollabFolderMode();
       const showCollabChildren = !collabFolderMode && (typeof isShowCollabChildrenEnabled === 'function' ? isShowCollabChildrenEnabled() : Boolean(state.showCollaborationChildren));
-      const activeHits = rawQ && state.sidebarSearchQuery === rawQ && (!state.currentProfile || !state.sidebarSearchProfile || state.sidebarSearchProfile === state.currentProfile) ? state.sidebarSearchHits : new Map();
 
       // Group sessions by normalized project directory (cwd)
       const isHome = state.viewMode === 'home';
@@ -161,21 +193,8 @@
       };
 
       rawList.forEach(addSessionToGroup);
-      if (q && activeHits.size > 0) activeHits.forEach((hit) => addSessionToGroup(hit));
 
-      let groups = Array.from(groupMap.values());
-      if (q) {
-        groups = groups
-          .map((g) => {
-            const dirMatches = g.dirName.toLowerCase().includes(q) || g.cwd.toLowerCase().includes(q);
-            const matchingSessions = dirMatches
-              ? g.sessions
-              : g.sessions.filter((s) => String(s.title || '').toLowerCase().includes(q) || activeHits.has(s.session_id));
-            return !dirMatches && !matchingSessions.length ? null : { ...g, sessions: matchingSessions };
-          })
-          .filter(Boolean);
-      }
-
+      const groups = Array.from(groupMap.values());
       groups.sort((a, b) => {
         if (Boolean(a.isGeneral) !== Boolean(b.isGeneral)) return a.isGeneral ? -1 : 1;
         return (b.latestTs || 0) - (a.latestTs || 0) || a.dirName.localeCompare(b.dirName);
@@ -185,20 +204,10 @@
         exitBatchArchiveMode();
       }
 
-      const collabFolderView = collabFolderMode && typeof getSidebarCollabFolderView === 'function' ? getSidebarCollabFolderView(rawQ, activeHits) : null;
+      const collabFolderView = collabFolderMode && typeof getSidebarCollabFolderView === 'function' ? getSidebarCollabFolderView() : null;
       const hasCollabFolder = Boolean(collabFolderView && collabFolderView.totalUniqueChildren > 0);
       if (!groups.length && !hasCollabFolder) {
-        const hiddenHint = q && !state.sidebarSearchLoading && !showCollabChildren && typeof getSidebarHiddenChildHint === 'function'
-          ? getSidebarHiddenChildHint(rawQ) : 0;
-        const isEn = typeof _isEnUiLang === 'function' && _isEnUiLang();
-        const emptyText =
-          q && state.sidebarSearchLoading
-            ? '正在当前账号中全文搜索...'
-            : hiddenHint > 0
-            ? (isEn ? `No matching sessions (${hiddenHint} collab sub-session(s) hidden)` : `未找到匹配的会话（已隐藏 ${hiddenHint} 个协作子会话）`)
-            : rawList.length || q
-            ? '未找到匹配的项目、会话或消息'
-            : '暂无历史会话';
+        const emptyText = '暂无历史会话';
         els.sidebarSessions.innerHTML = `<div class="text-slate-500 text-xs text-center py-8">${emptyText}</div>`;
         return;
       }
@@ -268,9 +277,7 @@
       _sidebarSwitchFn = switchToSidebarSession;
 
       // Pinned "Running / Pending Permission" Quick-Jump Section at the top of sidebar
-      if (!q) {
-        renderSidebarRunningSection(groups, dirNameCounts, getSessionActivity, switchToSidebarSession);
-      }
+      renderSidebarRunningSection(groups, dirNameCounts, getSessionActivity, switchToSidebarSession);
 
       const setSbAttrs = (el, act, key, val) => {
         if (el.setAttribute) {
@@ -286,7 +293,6 @@
       groups.forEach((grp) => {
         const isBatchDir = state.batchArchiveDir === grp.cwd;
         const isCollapsed =
-          !q &&
           !isBatchDir &&
           (state.collapsedDirs.has(grp.cwd) ||
             (!grp.hasCurrent && !(state.expandedDirs && state.expandedDirs.has(grp.cwd))));
@@ -347,6 +353,7 @@
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="text-xs font-semibold ${grp.hasCurrent || grpPermCount > 0 || grpRunningOnlyCount > 0 || grpUnreadCount > 0 ? 'text-slate-100' : 'text-slate-300'} truncate">${escapeHtml(grp.dirName)}</span>
+              ${typeof getSidebarResidentBadgeHtml === 'function' ? getSidebarResidentBadgeHtml(grp) : ''}
               ${grp.sessions.length > 0 ? `<span class="text-[10px] text-slate-500 shrink-0">${grp.sessions.length}</span>` : ''}
               ${dirStatusBadges}
             </div>
@@ -365,27 +372,8 @@
         addInDirBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>';
         headerActions.appendChild(addInDirBtn);
 
-        if (grp.sessions.length > 0) {
-          const batchBtn = document.createElement('button');
-          batchBtn.type = 'button';
-          batchBtn.className = isBatchDir
-            ? 'p-1 rounded-md text-amber-200 bg-amber-500/25 active:scale-95 transition'
-            : 'p-1 rounded-md text-slate-500 hover:text-amber-300 hover:bg-amber-950/60 active:scale-95 transition';
-          batchBtn.title = isBatchDir ? '退出批量归档' : (grp.isGeneral ? '批量归档通用对话' : `批量归档 ${grp.dirName} 下的会话`);
-          setSbAttrs(batchBtn, 'batch-dir', 'data-cwd', grp.cwd);
-          batchBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"/></svg>';
-          headerActions.appendChild(batchBtn);
-        }
-
-        if (!grp.isGeneral) {
-          const removeDirBtn = document.createElement('button');
-          removeDirBtn.type = 'button';
-          removeDirBtn.className = 'p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-950/60 active:scale-95 transition';
-          removeDirBtn.title = `从侧边栏移除目录 ${grp.dirName}`;
-          setSbAttrs(removeDirBtn, 'remove-dir', 'data-cwd', grp.cwd);
-          removeDirBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>';
-          headerActions.appendChild(removeDirBtn);
-        }
+        const dirMenuWrap = typeof createSidebarDirMenu === 'function' ? createSidebarDirMenu(grp, isBatchDir, setSbAttrs) : null;
+        if (dirMenuWrap) headerActions.appendChild(dirMenuWrap);
 
         headerRow.appendChild(toggleBtn);
         headerRow.appendChild(headerActions);
@@ -427,7 +415,6 @@
             const rel = formatRelativeTime(s.updated_at);
             const { sessBusy, sessPerm } = getSessionActivity(s);
             const sessUnread = typeof getSessionUnreadCount === 'function' ? getSessionUnreadCount(s, isCurrent) : 0;
-            const hit = activeHits.get(s.session_id);
             const leftIndicator = isBatchDir
               ? `<span class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${isSelected ? 'bg-amber-500 border-amber-400 text-slate-950' : 'border-slate-600 bg-bg/80 text-transparent'}"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg></span>`
               : sessPerm > 0 ? '<span class="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-400 animate-soft-pulse"></span>'
@@ -443,14 +430,6 @@
               : unreadPill
               ? `<span class="inline-flex items-center gap-1.5 shrink-0">${rel ? `<span class="text-[10px] text-slate-500">${escapeHtml(rel)}</span>` : ''}${unreadPill}</span>`
               : (rel ? `<span class="text-[10px] text-slate-500 shrink-0">${escapeHtml(rel)}</span>` : '');
-            const snippetHtml =
-              !isBatchDir && hit && hit.snippet
-                ? `<div class="mt-1 pl-3.5 text-[11px] leading-snug text-slate-400 line-clamp-2 break-words"><span class="inline-block text-[10px] px-1 rounded bg-slate-800/90 text-slate-300 border border-border/60 mr-1">${escapeHtml(
-                    formatMatchTypeLabel(hit.match_type)
-                  )}</span>${highlightSearchSnippet(hit.snippet, rawQ)}${
-                    hit.match_count > 1 ? `<span class="ml-1 text-[10px] text-slate-500">(${hit.match_count}处)</span>` : ''
-                  }</div>`
-                : '';
             const childPill = s.is_collaboration_child
               ? `<span class="text-[9px] px-1 py-[0.5px] rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/35 shrink-0" data-i18n-skip="1">${typeof _isEnUiLang === 'function' && _isEnUiLang() ? 'Sub' : '子会话'}</span>`
               : '';
@@ -463,7 +442,6 @@
                 </div>
                 ${rightBadge}
               </div>
-              ${snippetHtml}
             `;
 
             rowWrap.appendChild(itemBtn);

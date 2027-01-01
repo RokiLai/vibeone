@@ -397,6 +397,7 @@
           _sessionsLastLoadedAt = Date.now();
           _sessionsLastLoadedProfile = loadedProfile;
           if (data.general_workdir) state.generalWorkdir = data.general_workdir;
+          state.residentDirs = { profile: loadedProfile, paths: new Set(data.resident_workdirs || []) };
           state.sessionsLoaded = true;
           state.sessionsCache = data.sessions || [];
           state.archivedSessionsCache = data.archived_sessions || [];
@@ -491,7 +492,6 @@
       }
     }
 
-    els.sidebarSearch.addEventListener('input', scheduleSidebarSearch);
     $('btn-sidebar-refresh').addEventListener('click', () => {
       loadSidebarSessions(true, { forceRefresh: true });
       syncCurrentSession({ silent: true });
