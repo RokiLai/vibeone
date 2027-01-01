@@ -4,6 +4,7 @@
 
   const dict = Object.freeze({
     '设置 Muse': 'Set up Muse',
+    '新增账号': 'Add account',
     '进入 Muse 聊天': 'Open Muse chat',
     '请重新登录中继账号后再试。': 'Sign in to your Relay account again and retry.',
     '多设备账号': 'Multi-Device Account',

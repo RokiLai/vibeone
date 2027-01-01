@@ -4,7 +4,7 @@
 
   const TIMEOUT_MS = 10000;
 
-  async function fetchDeviceProfiles(device, api) {
+  async function rpcDevice(device, api, method, path, bodyObj, parseList) {
     const grant = await api.authorize(device.binding_id);
     if (!grant || !grant.ok || grant.binding_id !== device.binding_id || grant.host_id !== device.host_id) {
       throw new Error('authorize_failed');
@@ -31,9 +31,17 @@
       const parsePayload = (meta, bytes) => {
         const raw = bytes || (meta.body_b64 ? VibeCrypto.b64StdDecode(meta.body_b64) : new Uint8Array(0));
         const status = Number(meta.status || 200);
-        if (status < 200 || status >= 300) return done(new Error('profiles_http_' + status));
+        if (status < 200 || status >= 300) {
+          let detail = '';
+          try { detail = JSON.parse(VibeCrypto.utf8Decode(raw)); } catch (_) {}
+          const err = new Error((detail && detail.detail) || ('profiles_http_' + status));
+          err.status = status;
+          err.data = detail;
+          return done(err);
+        }
         try {
-          const data = JSON.parse(VibeCrypto.utf8Decode(raw));
+          const data = raw.length ? JSON.parse(VibeCrypto.utf8Decode(raw)) : {};
+          if (!parseList) return done(null, data);
           const list = Array.isArray(data.profiles)
             ? data.profiles.filter(p => p && p.name !== 'muse' && p.backend !== 'muse')
             : [];
@@ -95,7 +103,7 @@
               aesKey = await VibeCrypto.deriveSessionKey(priv, pair.publicKeyB64, msg.host_pub_b64, device.host_id);
               const env = await VibeCrypto.encryptFrame(
                 aesKey,
-                { ch: 'rpc_req', id: 'p_1', method: 'GET', path: '/api/profiles', headers: {}, body_b64: '' },
+                { ch: 'rpc_req', id: 'p_1', method, path, headers: bodyObj ? { 'Content-Type': 'application/json' } : {}, body_b64: bodyObj ? VibeCrypto.b64StdEncode(VibeCrypto.utf8Encode(JSON.stringify(bodyObj))) : '' },
                 { deviceId: device.host_id, clientId: msg.client_id, seq: 1 }
               );
               sock.send(JSON.stringify(env));
@@ -113,5 +121,8 @@
     });
   }
 
-  global.VibeRelayProfiles = { fetchDeviceProfiles };
+  const fetchDeviceProfiles = (device, api) => rpcDevice(device, api, 'GET', '/api/profiles', null, true);
+  const deviceAction = (device, api, path, body) => rpcDevice(device, api, 'POST', path, body, false);
+
+  global.VibeRelayProfiles = { fetchDeviceProfiles, deviceAction };
 })(window);

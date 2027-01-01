@@ -43,11 +43,11 @@
           const canDelete = p.deletable !== false && !isMuse;
           const sub = isMuse ? '远程记忆与工具' : (logged ? (p.email || '已登录') : '未登录（点击登录）');
           const engineTag = p.backend === 'codex'
-            ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
+            ? '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
             : isMuse
-            ? '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-fuchsia-500/20 text-fuchsia-300 text-[9px] border border-fuchsia-500/30 shrink-0">Muse</span>'
-            : '<span class="mr-1.5 w-[36px] text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
-          const busyTag = p.busy_count > 0 ? '<span class="ml-1 px-1 rounded bg-indigo-500/25 text-indigo-300 text-[9px]">运行中</span>' : '';
+            ? '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-fuchsia-500/20 text-fuchsia-300 text-[9px] border border-fuchsia-500/30 shrink-0">Muse</span>'
+            : '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
+          const busyTag = p.busy_count > 0 ? '<span class="px-1 rounded bg-indigo-500/25 text-indigo-300 text-[9px]">运行中</span>' : '';
           const unreadTag = typeof buildProfileUnreadBadgeHtml === 'function' ? buildProfileUnreadBadgeHtml(p.unread_count) : '';
           let rightLabel = '去登录';
           let rightClass = 'text-amber-300';
@@ -61,11 +61,10 @@
             rightLabel = '切换中...';
             rightClass = 'text-amber-300 animate-pulse';
           } else if (isCur) {
-            rightLabel = '当前';
-            rightClass = 'text-emerald-300';
+            rightLabel = '✓';
+            rightClass = 'text-emerald-300 text-[13px]';
           } else if (logged) {
-            rightLabel = '切换';
-            rightClass = p.warm ? 'text-emerald-300' : 'text-slate-400';
+            rightLabel = '';
           }
           const disableRow = Boolean(state.switchingProfile || state.reloadingProfile || state.deletingProfile);
           const isMenuOpen = state.openProfileMenu === p.name;
@@ -79,7 +78,7 @@
                   aria-expanded="${isMenuOpen ? 'true' : 'false'}"
                   ${disableRow ? 'disabled' : ''}
                   title="更多操作"
-                  class="p-1.5 rounded-lg border ${
+                  class="p-1 rounded-lg border ${
                     isMenuOpen
                       ? 'border-blue-500/50 bg-card text-slate-200'
                       : 'border-border/50 bg-bg/80 hover:bg-card text-slate-400 hover:text-slate-200'
@@ -148,7 +147,7 @@
                 data-profile-backend="${escapeHtml(p.backend || 'agy')}"
                 data-logged-in="${logged ? '1' : '0'}"
                 ${disableRow ? 'disabled' : ''}
-                class="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] transition ${
+                class="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-left text-[11px] transition ${
                   isCur
                     ? 'bg-blue-600/25 border border-blue-500/45 text-blue-100'
                     : logged
@@ -156,44 +155,35 @@
                     : 'bg-bg/50 hover:bg-card/70 border border-amber-500/30 text-slate-300'
                 }"
               >
-                <span class="min-w-0 truncate flex items-center">
+                <span class="min-w-0 flex-1 flex items-center">
                   ${engineTag}
-                  <span class="font-medium shrink-0">${escapeHtml(profileDisplayName(p.name))}</span>
-                  <span class="text-[10px] opacity-80 ml-1 truncate">${escapeHtml(sub)}</span>
-                  ${busyTag}${unreadTag}
+                  <span class="min-w-0 flex items-baseline gap-1.5">
+                    <span class="font-medium shrink-0">${escapeHtml(profileDisplayName(p.name))}${unreadTag}</span>
+                    <span class="text-[10px] opacity-60 truncate">${escapeHtml(sub)}</span>
+                  </span>
                 </span>
-                <span class="text-[10px] shrink-0 ${rightClass}">${rightLabel}</span>
+                <span class="flex items-center gap-1 shrink-0 ml-auto">${busyTag}<span class="text-[10px] shrink-0 ${rightClass}">${rightLabel}</span></span>
               </button>
               ${menuHtml}
             </div>`;
         })
         .join('');
 
+      const addOpen = state.openProfileMenu === '__add__';
+      const plusSvg = (c) => `<svg class="${c} shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>`;
+      const addItem = (action, cls, label) => `<button type="button" role="menuitem" data-profile-action="${action}" class="w-full px-3 py-1.5 text-left text-[11px] whitespace-nowrap ${cls} hover:bg-bg/80 flex items-center gap-2 transition">${plusSvg('w-3 h-3')}<span>${label}</span></button>`;
       const addBtn = `
-        <div class="grid grid-cols-2 gap-1.5 mt-1">
-          <button
-            type="button"
-            data-profile-action="create-agy"
-            class="py-1.5 px-2 rounded-lg border border-dashed border-blue-500/40 bg-bg/40 hover:bg-card/70 text-[11px] text-blue-300/90 hover:text-blue-200 flex items-center justify-center gap-1 transition active:scale-[0.99]"
-          >
-            <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
-            <span>新增 AGY</span>
-          </button>
-          <button
-            type="button"
-            data-profile-action="create-codex"
-            class="py-1.5 px-2 rounded-lg border border-dashed border-emerald-500/40 bg-bg/40 hover:bg-card/70 text-[11px] text-emerald-300/90 hover:text-emerald-200 flex items-center justify-center gap-1 transition active:scale-[0.99]"
-          >
-            <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
-            <span>新增 Codex</span>
-          </button>
+        <div class="relative shrink-0" data-profile-menu-wrap="__add__">
+          <button type="button" data-profile-action="menu" data-profile-name="__add__" aria-haspopup="menu" aria-expanded="${addOpen ? 'true' : 'false'}" title="新增账号"
+            class="p-1 rounded-lg border ${addOpen ? 'border-blue-500/50 bg-card text-slate-200' : 'border-transparent hover:bg-card text-slate-400 hover:text-slate-200'} active:scale-95 transition">${plusSvg('w-3.5 h-3.5')}</button>
+          ${addOpen ? `<div role="menu" style="min-width:132px;width:max-content" class="absolute right-0 top-full mt-1 z-50 py-1 rounded-xl border border-border/80 bg-card shadow-xl">${addItem('create-agy', 'text-blue-300', '新增 AGY')}${addItem('create-codex', 'text-emerald-300', '新增 Codex')}</div>` : ''}
         </div>`;
 
       if (typeof window !== 'undefined' && typeof window.renderRelayHierarchyProfiles === 'function'
           && window.renderRelayHierarchyProfiles(box, rows, addBtn)) {
         return;
       }
-      box.innerHTML = (rows || '<div class="text-[11px] text-slate-500 px-2 py-1">未检测到可用账号配置</div>') + addBtn;
+      box.innerHTML = (rows || '<div class="text-[11px] text-slate-500 px-2 py-1">未检测到可用账号配置</div>') + '<div class="flex justify-end">' + addBtn + '</div>';
     }
 
     let _profilesLoadInFlight = null;
@@ -302,7 +292,6 @@
       }
       if (typeof renderPermissions === 'function') renderPermissions();
       if (typeof clearQueuedPrompts === 'function') clearQueuedPrompts();
-      resetFullTextSearchState({ retrigger: true });
       persistCurrentView();
       renderProfileHeader();
       renderProfileList();

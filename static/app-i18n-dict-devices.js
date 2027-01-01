@@ -95,4 +95,10 @@ window.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN = Object.freeze(Object.assign({}, window
   '授权码无效或已被使用': 'Authorization code is invalid or already used',
   '授权码已过期，请在设备上重新生成': 'Authorization code expired. Generate a new one on the host.',
   '输入新的设备名称': 'Enter new device name',
+  '确定删除账号': 'Delete account',
+  '正在热重载账号': 'Hot-reloading account',
+  '账号': 'Account',
+  '热重载成功': 'hot-reloaded',
+  '已删除账号': 'Account deleted',
+  '有任务正在运行，确定强制执行吗？': 'has running tasks. Force it?',
 }));
