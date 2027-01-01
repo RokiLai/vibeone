@@ -73,7 +73,7 @@
         if (urlBox) urlBox.classList.toggle('hidden', !enabled || !currentBaseUrl);
         if (urlText) urlText.textContent = enabled ? currentBaseUrl : '';
         if (!enabled) clearKey();
-        if (!ready && act) act.textContent = label('请重新登录中继账号后再试。');
+        if (!ready && act) act.textContent = label('请重新登录账号后再试。');
         if (btnRotate) btnRotate.disabled = !ready || changing;
         let chat = $('btn-muse-open-chat');
         if (btnRotate && !chat) {
@@ -128,7 +128,7 @@
           if (window.VibeAccountWorkspace.credential && typeof loadProfiles === 'function') loadProfiles();
           showToast('已生成新的 Muse API Key');
         } catch (err) {
-          showToast(label('请重新登录中继账号后再试。'), true);
+          showToast(label('请重新登录账号后再试。'), true);
         } finally {
           changing = false;
           if (btn) btn.disabled = false;
@@ -148,7 +148,7 @@
           if (window.VibeAccountWorkspace.credential && typeof loadProfiles === 'function') loadProfiles();
           showToast('已停用 Muse 接入');
         } catch (err) {
-          showToast(label('请重新登录中继账号后再试。'), true);
+          showToast(label('请重新登录账号后再试。'), true);
         } finally {
           changing = false;
           if (btn) btn.disabled = false;

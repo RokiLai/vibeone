@@ -285,6 +285,7 @@
         throw new Error('Device authorization mismatch');
       }
       const pair = await VibeCrypto.generateKeypair();
+      const prevBindingId = credential?.bindingId || '';
       const cleanProfile = profileName && profileName !== 'muse' ? profileName : '';
       resetWorkspaceView(cleanProfile);
       if (sessionId || cleanProfile) applyTargetView(cleanProfile, sessionId);
@@ -304,6 +305,7 @@
       hideOfflineOverlay();
       els.authOverlay?.classList.add('hidden');
       VibeRelayUi?.renderModeBadge?.();
+      global.VibeSidebarWorkspaces?.prepareSwitch?.(prevBindingId, device.binding_id, cleanProfile);
       global.VibeSidebarWorkspaces?.syncWorkspaceChrome?.();
       if (typeof renderProfileHeader === 'function') renderProfileHeader();
       if (typeof renderProfileList === 'function') renderProfileList();
@@ -338,6 +340,8 @@
     try {
       const status = await VibeRelayMuse.accountStatus();
       if (!status || !status.enabled) throw new Error('Muse unavailable');
+      const prevBindingId = credential?.bindingId || '';
+      global.VibeSidebarWorkspaces?.prepareSwitch?.(prevBindingId, '', 'muse');
       resetWorkspaceView('muse');
       applyTargetView('muse', sessionId, true);
       credential = null;
@@ -397,7 +401,7 @@
       const en = document.documentElement.lang === 'en';
       showOfflineOverlay(en ? global.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN['登录账号或连接工作设备。'] : '登录账号或连接工作设备。');
       const h1 = document.querySelector('#offline-overlay h1');
-      if (h1) h1.textContent = 'VibeOne Relay';
+      if (h1) h1.textContent = 'VibeOne';
     };
     try {
       const account = await global.createPasskeyAccountApi().me();

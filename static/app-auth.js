@@ -69,19 +69,20 @@
 
     function updatePushUi() {
       const supportedBrowser = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+      const basePill = 'px-2 py-0.5 rounded-full text-[10px] border shrink-0 truncate max-w-[140px]';
       if (!supportedBrowser) {
         els.pushToggleLabel.textContent = '仅主屏幕PWA支持推送';
-        els.btnPushToggle.className = 'flex-1 min-w-0 px-3 py-2 rounded-xl border border-border/60 bg-bg text-slate-500 flex items-center justify-center gap-1.5 transition';
+        els.pushToggleLabel.className = `${basePill} border-border/60 bg-card text-slate-500`;
         els.btnPushTest.classList.add('hidden');
         return;
       }
       if (pushState.subscribed) {
         els.pushToggleLabel.textContent = '推送已开启';
-        els.btnPushToggle.className = 'flex-1 min-w-0 px-3 py-2 rounded-xl border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/20 text-emerald-300 flex items-center justify-center gap-1.5 transition';
+        els.pushToggleLabel.className = `${basePill} border-emerald-500/30 bg-emerald-500/20 text-emerald-300`;
         els.btnPushTest.classList.remove('hidden');
       } else {
         els.pushToggleLabel.textContent = Notification.permission === 'denied' ? '推送已被系统禁用' : '开启推送通知';
-        els.btnPushToggle.className = 'flex-1 min-w-0 px-3 py-2 rounded-xl border border-border bg-bg hover:bg-card active:scale-[0.99] text-slate-300 flex items-center justify-center gap-1.5 transition';
+        els.pushToggleLabel.className = `${basePill} border-border bg-slate-700/60 text-slate-300`;
         els.btnPushTest.classList.add('hidden');
       }
     }

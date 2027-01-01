@@ -55,7 +55,7 @@
         const hint = document.createElement('p');
         hint.className = 'vap-hint';
         hint.style.textAlign = 'center';
-        hint.textContent = t('在已登录手机的「设置 → Relay 账号中心」中点击「扫码登录其他设备」扫描下方二维码。');
+        hint.textContent = t('在已登录手机的侧边栏顶部点击「扫一扫」扫描下方二维码。');
         box.appendChild(hint);
         if (started.svg) {
           const img = document.createElement('img');
@@ -123,27 +123,6 @@
     card.appendChild(wrap);
   }
 
-  function mountQrApproveButton(infoCard, t, onNotice, onError) {
-    if (typeof VibeQrScanner === 'undefined' || !VibeQrScanner.scanAccountLogin) return;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'vap-btn vap-btn-secondary';
-    btn.dataset.role = 'qr-approve-btn';
-    btn.textContent = t('扫码登录其他设备');
-    btn.onclick = () => {
-      VibeQrScanner.scanAccountLogin(async (qrId) => {
-        if (!window.confirm(t('确认允许该设备登录当前账号？'))) return;
-        try {
-          await postJson('/relay/v2/account/qr/approve', { qr_id: qrId });
-          onNotice(t('已授权新设备登录'));
-        } catch (_) {
-          onError(t('二维码已过期或无效，请在目标设备刷新后重试'));
-        }
-      }, t);
-    };
-    infoCard.appendChild(btn);
-  }
-
   function mountSidebarScanButton() {
     const refreshBtn = document.getElementById('btn-sidebar-home');
     if (!refreshBtn || document.getElementById('btn-sidebar-qr-scan')) return;
@@ -189,5 +168,5 @@
   }
 
   mountSidebarScanButton();
-  global.VibeAccountQr = { mountQrLoginTrigger, mountQrApproveButton, mountSidebarScanButton, stopPolling };
+  global.VibeAccountQr = { mountQrLoginTrigger, mountSidebarScanButton, stopPolling };
 })(window);

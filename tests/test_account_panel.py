@@ -154,10 +154,13 @@ const api = makeStubApi({
     return {
       email: 'alice@example.com', email_verified: false,
       sessions: [
-        { session_id: 'sess-cur', current: true, created_at: 1700000000 },
+        { session_id: 'sess-cur', current: true, created_at: 1700000000, label: 'iPhone · Safari' },
         { session_id: 'sess-phone', current: false, created_at: 1700003600 },
       ],
     };
+  },
+  async renameSession(sid, label) {
+    return { ok: true, session_id: sid, label };
   },
   async revoke(sid) {
     revoked.push(sid);
@@ -177,7 +180,15 @@ const email = env.root.byRole('account-email').textContent;
 const unverifiedBadge = env.root.byRole('email-unverified-badge').textContent;
 const hasPrivilegeNote = Boolean(env.root.byRole('privilege-note'));
 const badges = env.root.allByRole('session-badge').map((n) => n.textContent);
+const sessionLabelsBefore = env.root.allByRole('session-id').map((n) => n.textContent);
 const created = env.root.allByRole('session-created')[0].textContent;
+
+env.root.allByRole('session-rename-btn').find((b) => b.getAttribute('data-session-id') === 'sess-cur').click();
+env.root.byRole('session-rename-input').setInput('我的 iPhone');
+env.root.byRole('session-rename-save').click();
+await env.flush();
+const renamedLabel = env.root.allByRole('session-id')[0].textContent;
+const renameNotice = env.root.byRole('notice-banner').textContent;
 
 failNextRevoke = true;
 env.root.allByRole('revoke-btn').find((b) => b.getAttribute('data-session-id') === 'sess-phone').click();
@@ -186,16 +197,12 @@ const failedRevokeErr = env.root.byRole('error-banner').textContent;
 const stillTwoSessions = env.root.allByRole('session-row').length === 2;
 
 env.root.allByRole('revoke-btn').find((b) => b.getAttribute('data-session-id') === 'sess-phone').click();
-const refreshDisabledDuringRevoke = env.root.byRole('refresh-btn').disabled;
+const hasRefreshBtn = Boolean(env.root.byRole('refresh-btn'));
+const revokeDisabledDuringRevoke = env.root.allByRole('revoke-btn').every((b) => b.disabled);
 await env.flush();
 const afterOtherView = env.root.firstChild.getAttribute('data-view');
 const afterOtherIds = env.root.allByRole('session-row').map((r) => r.getAttribute('data-session-id'));
 const afterOtherNotice = env.root.byRole('notice-banner').textContent;
-
-env.root.byRole('refresh-btn').click();
-const revokeDisabledDuringRefresh = env.root.allByRole('revoke-btn').every((b) => b.disabled);
-await env.flush();
-const afterRefreshCount = env.root.allByRole('session-row').length;
 
 env.root.allByRole('revoke-btn').find((b) => b.getAttribute('data-session-id') === 'sess-cur').click();
 await env.flush();
@@ -212,18 +219,19 @@ cleanup2();
 
 console.log(JSON.stringify({
   loadingView, i18nSkip, closeClicks, loadedView, email, unverifiedBadge, hasPrivilegeNote,
-  badges, created, failedRevokeErr, stillTwoSessions, refreshDisabledDuringRevoke,
-  afterOtherView, afterOtherIds, afterOtherNotice, revokeDisabledDuringRefresh,
-  afterRefreshCount, afterCurrentView, afterCurrentNotice, meCalls, revoked, dialogClosedFallback, styleCount,
+  badges, sessionLabelsBefore, renamedLabel, renameNotice, created, failedRevokeErr, stillTwoSessions, hasRefreshBtn, revokeDisabledDuringRevoke,
+  afterOtherView, afterOtherIds, afterOtherNotice,
+  afterCurrentView, afterCurrentNotice, meCalls, revoked, dialogClosedFallback, styleCount,
 }));
 """)
         self.assertEqual((out["loadingView"], out["i18nSkip"], out["closeClicks"], out["loadedView"]), ("loading", "1", 1, "account"))
         self.assertEqual((out["email"], out["unverifiedBadge"], out["badges"]), ("alice@example.com", "邮箱未验证", ["当前设备", "其他设备"]))
-        self.assertTrue(out["stillTwoSessions"] and out["refreshDisabledDuringRevoke"] and out["revokeDisabledDuringRefresh"])
+        self.assertEqual((out["sessionLabelsBefore"], out["renamedLabel"], out["renameNotice"]), (["iPhone · Safari", "sess-phone"], "我的 iPhone", "设备名称已更新"))
+        self.assertTrue(out["stillTwoSessions"] and not out["hasRefreshBtn"] and out["revokeDisabledDuringRevoke"])
         self.assertIn("2023-11-14 22:13 UTC", out["created"])
         self.assertIn("未找到", out["failedRevokeErr"])
         self.assertEqual((out["afterOtherView"], out["afterOtherIds"], out["afterOtherNotice"]), ("account", ["sess-cur"], "已撤销该设备会话"))
-        self.assertEqual((out["afterRefreshCount"], out["afterCurrentView"], out["afterCurrentNotice"]), (2, "auth", "已退出当前设备"))
+        self.assertEqual((out["afterCurrentView"], out["afterCurrentNotice"]), ("auth", "已退出当前设备"))
         self.assertEqual(out["revoked"], ["sess-phone", "sess-phone", "sess-cur"])
         self.assertTrue(out["dialogClosedFallback"])
         self.assertEqual(out["styleCount"], 1)
@@ -289,15 +297,12 @@ env.root.byRole('recovery-continue-btn').click();
 
 const accountView = env.root.firstChild.getAttribute('data-view');
 const codeGoneInDom = !env.root.textContent.includes('REC-ONCE-9999') && !env.root.byRole('close-btn').disabled;
-env.root.byRole('refresh-btn').click();
-await env.flush();
-const codeStillGoneAfterRefresh = !env.root.textContent.includes('REC-ONCE-9999');
 cleanup();
 
 console.log(JSON.stringify({
   initialView, initialHasErr, badEmailErr, missingInviteErr, busyTabsDisabled, calls,
   rcView, rcValue, continueDisabledInit, blockedWithoutConfirm, copyFallbackErr, copySuccessBtn,
-  copiedTexts, enabledAfterCheck, disabledAfterUncheck, accountView, codeGoneInDom, codeStillGoneAfterRefresh,
+  copiedTexts, enabledAfterCheck, disabledAfterUncheck, accountView, codeGoneInDom,
 }));
 """)
         self.assertEqual((out["initialView"], out["initialHasErr"], out["busyTabsDisabled"]), ("auth", False, True))
@@ -308,14 +313,15 @@ console.log(JSON.stringify({
         self.assertTrue(out["continueDisabledInit"] and out["blockedWithoutConfirm"] and out["enabledAfterCheck"] and out["disabledAfterUncheck"])
         self.assertIn("手动", out["copyFallbackErr"])
         self.assertEqual(out["accountView"], "account")
-        self.assertTrue(out["codeGoneInDom"] and out["codeStillGoneAfterRefresh"])
+        self.assertTrue(out["codeGoneInDom"])
 
     def test_login_and_recover_flows_success_and_failure(self):
         out = self._run_node(r"""
 const env = createEnv();
-let loginAttempts = 0, recoverAttempts = 0, failRefreshUnauthorized = false;
+let loginAttempts = 0, recoverAttempts = 0;
 const api = makeStubApi({
-  async me() { throw apiError(failRefreshUnauthorized ? 'unauthorized' : 'unavailable'); },
+  async me() { throw apiError('unavailable'); },
+  async revoke() { throw apiError('unauthorized'); },
   async login(email) {
     if (++loginAttempts === 1) throw apiError('cancelled');
     return { email, email_verified: false, sessions: [{ session_id: 's-login-1', current: true, created_at: 1700001000 }] };
@@ -340,8 +346,7 @@ env.root.byRole('submit-btn').click();
 await env.flush();
 const afterLoginView = env.root.firstChild.getAttribute('data-view');
 
-failRefreshUnauthorized = true;
-env.root.byRole('refresh-btn').click();
+env.root.byRole('revoke-btn').click();
 await env.flush();
 const viewAfterRefresh401 = env.root.firstChild.getAttribute('data-view');
 const errAfterRefresh401 = env.root.byRole('error-banner').textContent;

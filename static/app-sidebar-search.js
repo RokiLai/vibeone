@@ -81,14 +81,18 @@
     }
 
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const refreshLangUi = () => {
+        setTimeout(() => {
+          syncSidebarCollabToggle();
+          if (typeof renderSidebarSessions === 'function' && state.sessionsLoaded) renderSidebarSessions({ force: true });
+        }, 0);
+      };
       document.addEventListener('click', (e) => {
-        if (e.target && e.target.closest && e.target.closest('[data-lang-choice]')) {
-          setTimeout(() => {
-            syncSidebarCollabToggle();
-            if (typeof renderSidebarSessions === 'function' && state.sessionsLoaded) renderSidebarSessions({ force: true });
-          }, 0);
-        }
+        if (e.target && e.target.closest && e.target.closest('[data-lang-choice]')) refreshLangUi();
       });
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('vibeone:langchange', refreshLangUi);
+      }
     }
 
     function exitBatchArchiveMode() {

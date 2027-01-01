@@ -168,7 +168,9 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
         return lock
 
     async def start(self) -> None:
-        await self.active.start()
+        profile = self.current_profile
+        async with self._get_profile_lock(profile):
+            await self._start_profile(profile)
 
     async def _notify_profile_ready(self, profile: str, target: AgyACPManager) -> None:
         if not self.clients:
@@ -217,15 +219,15 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
         if not info or not info.get("logged_in"):
             logger.info("Skipping startup for profile %s (unavailable or not logged in)", profile)
             return False
-
-        existing = self._managers.get(profile)
-        if self._is_warm(existing):
+        if self._is_warm(self._managers.get(profile)):
             return True
 
-        target = existing if existing is not None else self._get_or_create(profile)
-        logger.info("Background starting profile %s...", profile)
         try:
-            await target.start()
+            async with self._get_profile_lock(profile):
+                config.resolve_profile_home(profile)
+                if is_hidden_default_profile(self.store, profile):
+                    return False
+                target, _ = await self._start_profile(profile)
             logger.info("Background startup ready for profile %s (hot-switch enabled)", profile)
             await self._notify_profile_ready(profile, target)
             return True
@@ -240,16 +242,12 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
                 exc_msg,
             )
             if self.current_profile == profile:
+                target = self.active
                 target.last_error = f"{profile} 初始化失败: {exc_msg}"
                 try:
                     await target.broadcast_status()
                 except Exception:
                     pass
-            elif (
-                self._managers.get(profile) is target
-                and not self._is_warm(target)
-            ):
-                self._managers.pop(profile, None)
             return False
 
     def schedule_prewarm(self, profiles: Optional[List[str]] = None) -> List[asyncio.Task]:
@@ -283,6 +281,13 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
             )
             scheduled.append(task)
         return scheduled
+
+    async def _cancel_prewarm(self, profile: str) -> None:
+        task = self._prewarm_tasks.pop(profile, None)
+        if task is not None and not task.done():
+            task.cancel()
+            # Consume the child's cancellation without interrupting its cleanup again.
+            await asyncio.shield(asyncio.gather(task, return_exceptions=True))
 
     async def stop(self) -> None:
         await self.stop_binary_watcher()
@@ -325,33 +330,40 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
                 p["email"] = mgr._current_profile_email()
         return profiles
 
+    async def _start_profile(self, profile: str) -> Tuple[AgyACPManager, bool]:
+        # Call with the profile lock held. Publish the manager before the first await.
+        existing = self._managers.get(profile)
+        if existing is not None and self._is_warm(existing):
+            return existing, True
+        target = self._get_or_create(profile)
+        try:
+            await target.start()
+        except (Exception, asyncio.CancelledError):
+            # Engine startup is shielded internally. Stop it before releasing the lock.
+            try:
+                await target.stop()
+            except Exception as exc:
+                logger.warning("Stopping failed startup for profile %s: %s", profile, exc)
+            if existing is None:
+                self._managers.pop(profile, None)
+            raise
+        return target, False
+
     async def ensure_profile_ready(self, profile: str) -> Tuple[AgyACPManager, bool]:
         profile = str(profile or "").strip()
         config.resolve_profile_home(profile)
-        profiles = {p["name"]: p for p in list_visible_profiles(self.store, self.current_profile)}
-        info = profiles.get(profile)
-        if not info:
-            raise ValueError(f"未找到账号配置: {profile}")
-        if not info.get("logged_in"):
-            raise ValueError(f"账号 {profile} 尚未登录，请先在终端登录该账号")
-
         async with self._get_profile_lock(profile):
-            existing = self._managers.get(profile)
-            if self._is_warm(existing) and existing is not None:
-                return existing, True
-
-            # Cold-start target profile WITHOUT touching any other running profile
-            target = existing if existing is not None else self._create_manager(profile)
+            profiles = {p["name"]: p for p in list_visible_profiles(self.store, self.current_profile)}
+            info = profiles.get(profile)
+            if not info:
+                raise ValueError(f"未找到账号配置: {profile}")
+            if not info.get("logged_in"):
+                raise ValueError(f"账号 {profile} 尚未登录，请先在终端登录该账号")
             try:
-                await target.start()
+                return await self._start_profile(profile)
             except Exception as exc:
                 exc_msg = str(exc) or type(exc).__name__
                 logger.warning("Cold-starting profile %s failed: %s", profile, exc_msg)
-                if existing is None:
-                    try:
-                        await target.stop()
-                    except Exception:
-                        pass
                 err_hint = (
                     "认证已过期或未登录，请先在电脑终端重新登录"
                     if "Authentication required" in exc_msg
@@ -360,9 +372,6 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
                 raise RuntimeError(
                     f"切换到账号 {profile} 失败（{err_hint}），当前仍保持在 {self.current_profile}"
                 ) from exc
-
-            self._managers[profile] = target
-            return target, False
 
     async def switch_profile(
         self,
@@ -421,13 +430,7 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
             raise ValueError("缺少账号名称")
         config.resolve_profile_home(profile)
 
-        prewarm = self._prewarm_tasks.pop(profile, None)
-        if prewarm is not None and not prewarm.done():
-            prewarm.cancel()
-            try:
-                await prewarm
-            except Exception:
-                pass
+        await self._cancel_prewarm(profile)
 
         async with self._get_profile_lock(profile):
             existing = self._managers.get(profile)
@@ -453,19 +456,13 @@ class ProfileManagerPool(PoolBinaryWatchMixin):
             if not info or not info.get("logged_in"):
                 raise RuntimeError(f"账号 {profile} 尚未登录或凭证未生效")
 
-            target = self._create_manager(profile)
             try:
-                await target.start()
+                target, _ = await self._start_profile(profile)
             except Exception as exc:
                 exc_msg = str(exc) or type(exc).__name__
                 logger.warning("Reloading profile %s failed: %s", profile, exc_msg)
-                try:
-                    await target.stop()
-                except Exception:
-                    pass
                 raise RuntimeError(f"重载账号 {profile} 失败: {exc_msg}") from exc
 
-            self._managers[profile] = target
             await self._notify_profile_ready(profile, target)
             logger.info("Reloaded profile %s (warm=%s)", profile, self._is_warm(target))
             return {

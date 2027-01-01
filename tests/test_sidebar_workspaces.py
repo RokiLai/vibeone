@@ -88,7 +88,7 @@ class SidebarWorkspacesTests(unittest.TestCase):
             if ($('profile-toggle-unread-badge').textContent !== '6') throw Error('sse_toggle_badge');
             window.VibeSidebarWorkspaces.applyEventMessage({ type: 'device_presence', device_id: 'h2', online: false });
             if (window.VibeSidebarWorkspaces.getRemoteUnreadTotal() !== 0) throw Error('sse_offline_clears_unread');
-            if (!list.querySelector('[data-device-group="b2"]').textContent.includes('离线')) throw Error('sse_offline_label');
+            if (!list.querySelector('[data-device-group="b2"]').classList.contains('opacity-70')) throw Error('sse_offline_label');
             window.VibeSidebarWorkspaces.applyEventMessage({ type: 'device_presence', device_id: 'h2', online: true });
             await window.VibeSidebarWorkspaces.refresh();
             // Click remote account codex under mbp (b2)
@@ -98,6 +98,35 @@ class SidebarWorkspacesTests(unittest.TestCase):
             if (JSON.stringify(opened) !== JSON.stringify([['dev','b2','codex'], ['muse']])) {
               throw Error('opened:' + JSON.stringify(opened));
             }
+            if (list.classList.contains('hidden')) throw Error('picker_collapsed_on_switch');
+            // Switching active device to b2 must keep order, cached rows, header heights, and dividers stable
+            const b1RowsBefore = list.querySelectorAll('[data-device-group="b1"] button[data-profile-name]:not([data-profile-action])').length;
+            const b2RowsBefore = list.querySelectorAll('[data-device-group="b2"] button[data-remote-profile]:not([data-remote-act])').length;
+            window.VibeSidebarWorkspaces.prepareSwitch('b1', 'b2', 'codex');
+            window.VibeAccountWorkspace.credential = { bindingId: 'b2', deviceId: 'h2' };
+            state.currentProfile = 'codex';
+            renderProfileList();
+            const b1RowsImmediate = list.querySelectorAll('[data-device-group="b1"] button[data-remote-profile]:not([data-remote-act])').length;
+            const b2RowsImmediate = list.querySelectorAll('[data-device-group="b2"] button[data-profile-name]:not([data-profile-action])').length;
+            if (b1RowsImmediate !== b1RowsBefore) throw Error('b1_rows_jumped:' + b1RowsImmediate + ':' + b1RowsBefore);
+            if (b2RowsImmediate !== b2RowsBefore) throw Error('b2_rows_jumped:' + b2RowsImmediate + ':' + b2RowsBefore);
+            await window.VibeSidebarWorkspaces.refresh();
+            const order2 = Array.from(list.querySelectorAll('[data-device-group]')).map(g => g.dataset.deviceGroup).join(',');
+            if (order2 !== 'b1,b2,b3,muse') throw Error('order_changed:' + order2);
+            const dividers = () => Array.from(list.querySelectorAll('[data-device-group]')).map(g => g.querySelector('div').style.borderTop ? 1 : 0).join('');
+            if (dividers() !== '0111') throw Error('dividers:' + dividers());
+            const hdrHeights = Array.from(list.querySelectorAll('[data-device-group] > div:first-child > span:first-child')).map(el => el.style.height);
+            if (hdrHeights.some(h => h !== '26px')) throw Error('hdr_height:' + hdrHeights.join(','));
+            if (!list.querySelector('[data-device-group="b1"] button[data-remote-profile] .font-medium')) throw Error('remote_font_weight_mismatch');
+            window.VibeSidebarWorkspaces.prepareSwitch('b2', 'b1', 'agy2');
+            window.VibeAccountWorkspace.credential = { bindingId: 'b1', deviceId: 'h1' };
+            state.currentProfile = 'agy2';
+            await window.VibeSidebarWorkspaces.refresh();
+            if (dividers() !== '0111') throw Error('dividers_after_switch:' + dividers());
+            // Switching to an uncached device must clear previous device profiles instead of leaking them
+            window.VibeSidebarWorkspaces.prepareSwitch('b1', 'b_uncached', 'agy');
+            if (state.profiles.length !== 0) throw Error('uncached_switch_leaked_profiles');
+            window.VibeSidebarWorkspaces.prepareSwitch('b_uncached', 'b1', 'agy2');
             // In Cloud Muse mode: dropdown stays visible (showing Cloud Muse), dir picker hidden
             window.VibeAccountWorkspace.cloud = true;
             renderProfileHeader();

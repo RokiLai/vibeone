@@ -287,6 +287,9 @@
           btn.classList.toggle('text-slate-300', !active);
           btn.classList.toggle('border-border', !active);
         });
+        document.querySelectorAll('[data-lang-select]').forEach((sel) => {
+          if (sel.value !== currentLang) sel.value = currentLang;
+        });
       }
 
       function setLang(lang) {
@@ -317,6 +320,16 @@
         const btn = e.target && e.target.closest ? e.target.closest('[data-lang-choice]') : null;
         if (!btn) return;
         const choice = btn.getAttribute('data-lang-choice');
+        if (choice === 'zh' || choice === 'en') {
+          setLang(choice);
+        }
+      });
+
+      // Bind change handlers for any [data-lang-select] dropdown
+      document.addEventListener('change', (e) => {
+        const sel = e.target && e.target.closest ? e.target.closest('[data-lang-select]') : null;
+        if (!sel) return;
+        const choice = sel.value;
         if (choice === 'zh' || choice === 'en') {
           setLang(choice);
         }

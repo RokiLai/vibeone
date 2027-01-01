@@ -58,7 +58,18 @@ window.addEventListener('load',async()=>{
   check(!el('btn-passkey-login')&&!el('btn-sidebar-scan')&&!el('btn-offline-relay-qr'),'old login');
   openSettingsModal('main');await pause();
   if(onRelay){
+    check(!el('settings-account-section').classList.contains('hidden'),'account section');
+    check(el('settings-account-card-slot').textContent.includes('user@example.test'),'account email');
+    check(el('settings-security-section').classList.contains('hidden'),'hide security section on relay');
+    check(!el('settings-main-view').innerText.includes('Relay'),'no Relay label in settings');
     check(!el('settings-muse-entry').classList.contains('hidden'),'cloud settings');
+    el('settings-lang-select').value='en';
+    el('settings-lang-select').dispatchEvent(new Event('change',{bubbles:true}));await pause();
+    check(document.documentElement.lang==='en','lang select en');
+    check(el('settings-main-view').innerText.includes('Switch interface display language'),'en lang subtitle');
+    el('settings-lang-select').value='zh';
+    el('settings-lang-select').dispatchEvent(new Event('change',{bubbles:true}));await pause();
+    check(document.documentElement.lang==='zh-CN','lang select zh');
     el('btn-settings-muse').click();await pause();
     el('btn-muse-rotate-key').click();await pause();
     check(enabled && el('muse-settings-key-text').textContent==='example-only','rotate without Host');
@@ -71,9 +82,16 @@ window.addEventListener('load',async()=>{
   } else {
     check(state.booted && VibeTransport.getMode()==='direct','local boot');
     check(sockets.length===1&&!sockets[0].includes('muse')&&!sockets[0].includes('cloud'),'stale cloud');
+    check(el('settings-account-section').classList.contains('hidden'),'local hide account section');
+    check(!el('settings-security-section').classList.contains('hidden'),'local show security section');
     check(!el('settings-muse-entry')&&!el('settings-muse-view'),'local Muse');
     check(el('settings-account-logout').classList.contains('hidden'),'local logout');
+    el('settings-lang-select').value='en';
+    el('settings-lang-select').dispatchEvent(new Event('change',{bubbles:true}));await pause();
+    check(el('settings-security-section').innerText.includes('Remote Access'),'en remote access');
+    check(el('settings-security-section').innerText.includes('Link this computer to your account and manage remote access'),'en remote access sub');
     el('btn-settings-security').click();await pause();
+    check(el('settings-security-view').innerText.includes('Encrypted Remote Connection'),'en encrypted remote');
     check(document.querySelector('[data-binding-action=start]'),'device linking');
     check(!requests.some(p=>/passkey|muse|^\/relay\//i.test(p)),'unexpected auth or cloud request');
   }

@@ -11,6 +11,7 @@
     recoverVerify: BASE + '/recover/verify',
     me: BASE + '/me',
     revoke: BASE + '/revoke',
+    renameSession: BASE + '/sessions/rename',
   });
 
   const KNOWN_CODES = new Set([
@@ -325,7 +326,9 @@
       if (!isPlainObject(s) || typeof s.session_id !== 'string' || typeof s.created_at !== 'number' || !Number.isFinite(s.created_at)) {
         return null;
       }
-      out.push({ session_id: s.session_id, current: Boolean(s.current), created_at: s.created_at });
+      const item = { session_id: s.session_id, current: Boolean(s.current), created_at: s.created_at };
+      if (typeof s.label === 'string' && s.label) item.label = s.label;
+      out.push(item);
     }
     return out;
   }
@@ -479,6 +482,12 @@
         const res = await request(ENDPOINTS.revoke, 'POST', { session_id: toText(session_id) });
         if (res.data.ok !== true) throw makePasskeyError('unavailable', 'invalid_response', res.status, '');
         return { ok: true };
+      },
+
+      async renameSession(session_id, label) {
+        const res = await request(ENDPOINTS.renameSession, 'POST', { session_id: toText(session_id), label: toText(label) });
+        if (res.data.ok !== true) throw makePasskeyError('unavailable', 'invalid_response', res.status, '');
+        return { ok: true, session_id: toText(res.data.session_id || session_id), label: toText(res.data.label || label) };
       },
     };
   }

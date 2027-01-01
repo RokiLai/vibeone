@@ -1,6 +1,7 @@
     const relayPage = document.body.dataset.vibeoneRelay === '1';
     if (relayPage) {
-      els.btnSettingsSecurity?.classList.add('hidden');
+      ($('settings-security-section') || els.btnSettingsSecurity)?.classList.add('hidden');
+      $('settings-account-section')?.classList.remove('hidden');
       $('settings-account-logout')?.classList.remove('hidden');
     } else {
       $('settings-muse-entry')?.remove();
@@ -48,6 +49,7 @@
       updateArchivedBadge();
       updatePushUi();
       if (typeof VibeMuseSettings !== 'undefined') VibeMuseSettings.syncEntryVisibility();
+      if (typeof window.VibeAccountEntry?.refreshSummary === 'function') window.VibeAccountEntry.refreshSummary();
       setSettingsView(view);
       els.settingsModal.classList.remove('hidden');
       if (typeof VibeRelayUi !== 'undefined') {

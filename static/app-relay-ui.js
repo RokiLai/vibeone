@@ -86,7 +86,7 @@
               if (window.confirm(t('确认解除本机与该账号的绑定？'))) run('unbind', data.binding_id);
             });
           } else if (data.code) {
-            add('p', t('用手机在「设置 → Relay 账号中心 → 添加设备」中扫码或输入授权码。请勿分享给他人。'));
+            add('p', t('用手机在「设置 → 账号与设备 → 添加设备」中扫码或输入授权码。请勿分享给他人。'));
             if (data.svg) {
               const img = add('img', '', 'mx-auto rounded-lg');
               img.width = img.height = 220;

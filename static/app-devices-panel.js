@@ -281,7 +281,7 @@
     }
 
     function renderDeviceRow(d) {
-      const card = el('div', { className: 'vap-session-row', 'data-device-id': d.binding_id });
+      const card = el('div', { className: 'vap-device-row', 'data-device-id': d.binding_id });
       const info = el('div', { className: 'vap-session-info' });
 
       const titleRow = el('div', { className: 'vap-badge-row' });
@@ -293,10 +293,10 @@
       } else {
         titleRow.appendChild(el('span', { className: 'vap-badge vap-badge-muted' }, t('离线')));
       }
-      info.appendChild(titleRow);
       const platMap = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' };
       const plat = platMap[String(d.platform || '').toLowerCase()] || d.platform || 'Host';
-      info.appendChild(el('div', { className: 'vap-session-meta', title: d.host_id }, plat));
+      titleRow.appendChild(el('span', { className: 'vap-session-meta', title: d.host_id }, plat));
+      info.appendChild(titleRow);
       if (d.status === 'pending_verify') {
         const verify = el('button', { type: 'button', className: 'vap-btn vap-btn-primary',
           disabled: state.busy, 'data-device-verify': d.binding_id }, t('验证这台电脑'));
@@ -331,16 +331,16 @@
       const acts = el('div', { className: 'vap-actions-nowrap' });
       if (state.renameId === d.binding_id) {
         const saveBtn = el('button', {
-          type: 'button', className: 'vap-btn vap-btn-secondary', disabled: state.busy, 'data-device-rename-save': d.binding_id,
+          type: 'button', className: 'vap-btn vap-btn-secondary vap-btn-sm', disabled: state.busy, 'data-device-rename-save': d.binding_id,
         }, t('保存'));
         on(saveBtn, 'click', () => doRename(d.binding_id));
-        const cancelBtn = el('button', { type: 'button', className: 'vap-btn vap-btn-secondary', disabled: state.busy }, t('取消'));
+        const cancelBtn = el('button', { type: 'button', className: 'vap-btn vap-btn-secondary vap-btn-sm', disabled: state.busy }, t('取消'));
         on(cancelBtn, 'click', () => { state.renameId = ''; render(); });
         acts.appendChild(saveBtn);
         acts.appendChild(cancelBtn);
       } else {
         const renBtn = el('button', {
-          type: 'button', className: 'vap-btn vap-btn-secondary', disabled: state.busy, 'data-device-rename': d.binding_id,
+          type: 'button', className: 'vap-btn vap-btn-secondary vap-btn-sm', disabled: state.busy, 'data-device-rename': d.binding_id,
         }, t('重命名'));
         on(renBtn, 'click', () => { state.renameId = d.binding_id; state.renameVal = d.name; state.confirmUnbindId = ''; render(); });
         acts.appendChild(renBtn);
@@ -348,13 +348,13 @@
 
       if (state.confirmUnbindId === d.binding_id) {
         const okBtn = el('button', {
-          type: 'button', className: 'vap-btn vap-btn-danger', disabled: state.busy, 'data-device-unbind-confirm': d.binding_id,
+          type: 'button', className: 'vap-btn vap-btn-danger vap-btn-sm', disabled: state.busy, 'data-device-unbind-confirm': d.binding_id,
         }, t('确认解绑'));
         on(okBtn, 'click', () => doUnbind(d.binding_id));
         acts.appendChild(okBtn);
       } else {
         const unBtn = el('button', {
-          type: 'button', className: 'vap-btn vap-btn-danger', disabled: state.busy, 'data-device-unbind': d.binding_id,
+          type: 'button', className: 'vap-btn vap-btn-danger vap-btn-sm', disabled: state.busy, 'data-device-unbind': d.binding_id,
         }, t('解绑'));
         on(unBtn, 'click', () => { state.confirmUnbindId = d.binding_id; state.renameId = ''; render(); });
         acts.appendChild(unBtn);
@@ -377,16 +377,11 @@
       const wrap = el('div', { className: 'vap-sessions', 'data-devices-section': '1' });
       const head = el('div', { className: 'vap-account-top' });
       head.appendChild(el('div', { className: 'vap-section-label' }, t('工作设备')));
-      const headBtns = el('div', { className: 'vap-badge-row' });
-      const refBtn = el('button', { type: 'button', className: 'vap-btn vap-btn-secondary', disabled: state.loading || state.busy }, t('刷新设备'));
-      on(refBtn, 'click', load);
       const addBtn = el('button', {
-        type: 'button', className: 'vap-btn vap-btn-secondary', disabled: state.busy, 'data-devices-toggle-add': '1',
+        type: 'button', className: 'vap-btn vap-btn-secondary vap-btn-sm', disabled: state.busy, 'data-devices-toggle-add': '1',
       }, state.showAdd ? t('收起') : t('添加设备'));
       on(addBtn, 'click', () => toggleBinding(!state.showAdd));
-      headBtns.appendChild(refBtn);
-      headBtns.appendChild(addBtn);
-      head.appendChild(headBtns);
+      head.appendChild(addBtn);
       wrap.appendChild(head);
 
       if (state.error) wrap.appendChild(el('div', { className: 'vap-banner vap-banner-error' }, state.error));
@@ -398,7 +393,9 @@
       } else if (!state.devices.length) {
         wrap.appendChild(el('div', { className: 'vap-empty' }, t('暂未绑定工作设备')));
       } else {
-        state.devices.forEach((d) => wrap.appendChild(renderDeviceRow(d)));
+        const group = el('div', { className: 'vap-device-group' });
+        state.devices.forEach((d) => group.appendChild(renderDeviceRow(d)));
+        wrap.appendChild(group);
       }
       root.appendChild(wrap);
     }

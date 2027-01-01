@@ -169,9 +169,9 @@
       const plusSvg = (c) => `<svg class="${c} shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>`;
       const addItem = (action, cls, label) => `<button type="button" role="menuitem" data-profile-action="${action}" class="w-full px-3 py-1.5 text-left text-[11px] whitespace-nowrap ${cls} hover:bg-bg/80 flex items-center gap-2 transition">${plusSvg('w-3 h-3')}<span>${label}</span></button>`;
       const addBtn = `
-        <div class="relative shrink-0" data-profile-menu-wrap="__add__">
+        <div class="relative shrink-0 flex items-center" data-profile-menu-wrap="__add__">
           <button type="button" data-profile-action="menu" data-profile-name="__add__" aria-haspopup="menu" aria-expanded="${addOpen ? 'true' : 'false'}" title="新增账号"
-            class="p-1 rounded-lg border ${addOpen ? 'border-blue-500/50 bg-card text-slate-200' : 'border-transparent hover:bg-card text-slate-400 hover:text-slate-200'} active:scale-95 transition">${plusSvg('w-3.5 h-3.5')}</button>
+            class="p-1 rounded-lg border leading-none ${addOpen ? 'border-blue-500/50 bg-card text-slate-200' : 'border-transparent hover:bg-card text-slate-400 hover:text-slate-200'} active:scale-95 transition">${plusSvg('w-3.5 h-3.5')}</button>
           ${addOpen ? `<div role="menu" style="min-width:132px;width:max-content" class="absolute right-0 top-full mt-1 z-50 py-1 rounded-xl border border-border/80 bg-card shadow-xl">${addItem('create-agy', 'text-blue-300', '新增 AGY')}${addItem('create-codex', 'text-emerald-300', '新增 Codex')}</div>` : ''}
         </div>`;
 

@@ -4,7 +4,7 @@ import os
 import pathlib
 import tempfile
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-token")
 
@@ -41,6 +41,109 @@ class CodexPoolTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         self.store._conn.close()
         self._tmp.cleanup()
+
+    async def test_switch_and_prewarm_share_startup_in_either_order(self):
+        profiles = [{"name": "codex", "logged_in": True, "isolated": False}]
+        for prewarm_first in (True, False):
+            with self.subTest(prewarm_first=prewarm_first):
+                pool = ProfileManagerPool(str(self.root), self.store)
+                started = asyncio.Event()
+                finish = asyncio.Event()
+                starts = []
+
+                async def fake_start(manager):
+                    starts.append(manager)
+                    started.set()
+                    await finish.wait()
+                    manager.proc = DummyProc()
+                    manager.connected = True
+
+                with patch.object(config, "list_agy_profiles", return_value=profiles), \
+                     patch.object(CodexAppServerManager, "start", fake_start), \
+                     patch.object(pool, "_notify_profile_ready", new_callable=AsyncMock) as notify, \
+                     patch.object(CodexAppServerManager, "stop", new_callable=AsyncMock):
+                    def switch():
+                        return asyncio.create_task(pool.switch_profile("codex", broadcast_all=False))
+
+                    def prewarm():
+                        return pool.schedule_prewarm(["codex"])[0]
+
+                    first, second = (prewarm, switch) if prewarm_first else (switch, prewarm)
+                    first_task = first()
+                    await asyncio.wait_for(started.wait(), 1)
+                    second_task = second()
+                    await asyncio.sleep(0)
+                    finish.set()
+                    first_result, second_result = await asyncio.wait_for(
+                        asyncio.gather(first_task, second_task), 1
+                    )
+                    warmed, switched = (first_result, second_result) if prewarm_first else (second_result, first_result)
+                    self.assertTrue(warmed)
+                    self.assertTrue(switched["ok"])
+                    self.assertEqual(switched["hot"], prewarm_first)
+                    self.assertEqual(starts, [pool.get_manager("codex")])
+                    notify.assert_awaited_once_with("codex", starts[0])
+                    await pool.stop()
+
+    async def test_reload_and_delete_complete_during_prewarm(self):
+        for operation in ("reload_profile", "delete_profile"):
+            with self.subTest(operation=operation):
+                profiles = [{"name": "codex", "logged_in": True, "isolated": False}]
+                pool = ProfileManagerPool(str(self.root), self.store)
+                started = asyncio.Event()
+                startup_exited = asyncio.Event()
+                starts = []
+
+                async def fake_spawn(manager):
+                    starts.append(manager)
+                    if len(starts) == 1:
+                        started.set()
+                        try:
+                            await asyncio.Future()
+                        finally:
+                            startup_exited.set()
+                    manager.proc = DummyProc()
+                    manager.connected = True
+
+                with patch.object(config, "list_agy_profiles", return_value=profiles), \
+                     patch.object(CodexAppServerManager, "_spawn_and_initialize", fake_spawn), \
+                     patch.object(CodexAppServerManager, "_stop_unlocked", new_callable=AsyncMock):
+                    prewarm = pool.schedule_prewarm(["codex"])[0]
+                    await asyncio.wait_for(started.wait(), 1)
+                    result = await asyncio.wait_for(getattr(pool, operation)("codex"), 1)
+                    self.assertTrue(result["ok"])
+                    self.assertTrue(prewarm.cancelled())
+                    self.assertTrue(startup_exited.is_set())
+                    if operation == "reload_profile":
+                        self.assertEqual(len(starts), 2)
+                        self.assertIs(pool.get_manager("codex"), starts[1])
+                    else:
+                        self.assertEqual(len(starts), 1)
+                        with self.assertRaises(ValueError):
+                            pool.get_manager("codex")
+                    await pool.stop()
+
+    async def test_failed_start_is_cleaned_up_before_retry(self):
+        pool = ProfileManagerPool(str(self.root), self.store)
+        profiles = [{"name": "codex", "logged_in": True, "isolated": False}]
+        starts = []
+
+        async def fake_start(manager):
+            starts.append(manager)
+            if len(starts) == 1:
+                raise RuntimeError("Authentication required")
+            manager.proc = DummyProc()
+            manager.connected = True
+
+        with patch.object(config, "list_agy_profiles", return_value=profiles), \
+             patch.object(CodexAppServerManager, "start", fake_start), \
+             patch.object(CodexAppServerManager, "stop", new_callable=AsyncMock) as stop:
+            with self.assertRaisesRegex(RuntimeError, "认证已过期"):
+                await pool.switch_profile("codex", broadcast_all=False)
+            stop.assert_awaited_once()
+            self.assertTrue((await pool.switch_profile("codex", broadcast_all=False))["ok"])
+            self.assertIsNot(starts[0], pool.get_manager("codex"))
+            await pool.stop()
 
     def test_pool_switches_between_agy_and_codex(self) -> None:
         pdir = self.root / "profiles"

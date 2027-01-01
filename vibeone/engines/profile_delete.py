@@ -1,5 +1,6 @@
 """Account deletion & hidden default-profile persistence for ProfileManagerPool."""
 
+from contextlib import AsyncExitStack
 from typing import Any, Dict, List, Optional, Set
 
 from .. import config, quota
@@ -93,16 +94,13 @@ async def delete_profile_from_pool(
             raise ValueError(f"账号「{profile}」不存在或不支持删除")
 
     deleted_keys = {profile} if is_isolated else hidden_profile_keys(profile)
-    for key in deleted_keys:
-        prewarm = pool._prewarm_tasks.pop(key, None)
-        if prewarm is not None and not prewarm.done():
-            prewarm.cancel()
-            try:
-                await prewarm
-            except Exception:
-                pass
+    ordered_keys = sorted(deleted_keys)
+    for key in ordered_keys:
+        await pool._cancel_prewarm(key)
 
-    async with pool._get_profile_lock(profile):
+    async with AsyncExitStack() as locks:
+        for key in ordered_keys:
+            await locks.enter_async_context(pool._get_profile_lock(key))
         busy_count = 0
         running_managers = []
         for key in deleted_keys:

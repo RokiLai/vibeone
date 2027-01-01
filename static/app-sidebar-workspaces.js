@@ -49,7 +49,7 @@
     return profileLabel ? `${devName} / ${profileLabel}` : devName;
   }
 
-  function deviceHeaderHtml(name, online, isCur, unreadCount = 0, actionHtml = '') {
+  function deviceHeaderHtml(name, online, isCur, unreadCount = 0, actionHtml = '', first = false) {
     const dot = online ? '#34d399' : '#64748b';
     const unreadBadge = !isCur && online && unreadCount > 0 && typeof buildProfileUnreadBadgeHtml === 'function'
       ? buildProfileUnreadBadgeHtml(unreadCount)
@@ -58,12 +58,12 @@
       ? ''
       : (!online ? '' : unreadBadge);
     return `
-      <div class="flex items-center justify-between gap-2 px-1" style="padding-top:8px;padding-bottom:2px;${isCur ? '' : 'margin-top:6px;border-top:1px solid rgba(148,163,184,.28)'}">
-        <span class="flex items-center gap-1.5 min-w-0">
+      <div class="flex items-center justify-between gap-2 px-1" style="padding-top:8px;padding-bottom:2px;${first ? '' : 'margin-top:6px;border-top:1px solid rgba(148,163,184,.28)'}">
+        <span class="flex items-center gap-1.5 min-w-0" style="height:26px">
           <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${dot}"></span>
           <span class="text-[11px] font-semibold ${online ? 'text-slate-200' : 'text-slate-500'} truncate">${escapeHtml(name)}</span>
         </span>
-        <span class="flex items-center gap-1 shrink-0">${badge}${actionHtml}</span>
+        <span class="flex items-center gap-1 shrink-0" style="height:26px">${badge}${actionHtml}</span>
       </div>`;
   }
 
@@ -72,9 +72,15 @@
     const tag = isCodex
       ? '<span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
       : '<span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
-    const sub = p.logged_in ? (p.email || '已登录') : '未登录';
+    const logged = Boolean(p.logged_in);
+    const email = logged ? String(p.email || '').trim() : '';
+    const label = typeof profileLabel === 'function'
+      ? profileLabel(p)
+      : (email || (p.name === 'default' ? 'agy' : (p.name || t('未登录'))));
+    const sub = logged ? (email ? '' : t('已登录')) : t('未登录');
+    const dupTag = typeof profileDuplicateTag === 'function' ? profileDuplicateTag(p) : '';
     const busyTag = Number(p.busy_count) > 0
-      ? `<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/35 shrink-0">${Number(p.busy_count)} ${escapeHtml(t('运行中'))}</span>`
+      ? `<span class="text-[9px] px-1.5 leading-tight rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/35 shrink-0">${Number(p.busy_count)} ${escapeHtml(t('运行中'))}</span>`
       : '';
     const unreadTag = typeof buildProfileUnreadBadgeHtml === 'function'
       ? buildProfileUnreadBadgeHtml(p.unread_count)
@@ -103,11 +109,16 @@
     return `
       <div class="flex items-center gap-1">
       <button type="button" ${attrs}
-        class="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-left text-[11px] bg-bg/80 hover:bg-card border border-border/50 text-slate-200 transition">
+        class="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-left text-[11px] transition ${
+          logged
+            ? 'bg-bg/80 hover:bg-card border border-border/50 text-slate-200'
+            : 'bg-bg/50 hover:bg-card/70 border border-amber-500/30 text-slate-300'
+        }">
         <span class="min-w-0 flex-1 flex items-center">
           ${tag}
           <span class="min-w-0 flex items-baseline gap-1.5">
-            <span class="text-[11px] truncate">${escapeHtml(sub)}</span>${unreadTag}
+            <span class="font-medium truncate">${escapeHtml(label)}</span>${unreadTag}
+            <span class="text-[10px] opacity-60 truncate">${escapeHtml(sub)}</span>${dupTag}
           </span>
         </span>
         ${busyTag}
@@ -185,26 +196,24 @@
     const activeDevice = devices.find(d => d.binding_id === activeBindingId) || null;
     const parts = [];
 
-    // 1. Current active computer (with full account controls & add buttons)
-    if (!isCloudMuse) {
-      parts.push(`
+    // 1. All bound computers in a stable order (active device keeps its slot; online first, offline last)
+    const activeGroupHtml = () => `
         <div class="space-y-1 pb-1" data-device-group="${escapeHtml(activeBindingId || 'active')}">
-          ${deviceHeaderHtml(activeDevice?.name || t('当前工作台'), true, true, 0, addBtnsHtml)}
+          ${deviceHeaderHtml(activeDevice?.name || t('当前工作台'), true, true, 0, addBtnsHtml, parts.length === 0)}
           <div class="pl-2 space-y-1">
             ${currentRowsHtml || '<div class="text-[11px] text-slate-500 px-2 py-1">未检测到可用账号配置</div>'}
           </div>
-        </div>`);
-    }
-
-    // 2. Other bound computers (online first, offline collapsed at bottom)
+        </div>`;
     const others = devices
-      .filter(d => d.binding_id !== activeBindingId && d.status !== 'revoked')
+      .filter(d => d.status !== 'revoked')
       .sort((a, b) => Number(Boolean(b.online)) - Number(Boolean(a.online)));
+    if (!isCloudMuse && !activeDevice) parts.push(activeGroupHtml());
 
     others.forEach(d => {
+      if (!isCloudMuse && d.binding_id === activeBindingId) { parts.push(activeGroupHtml()); return; }
       const online = Boolean(d.online && d.status === 'active');
       if (!online) {
-        parts.push(`<div class="pb-1 opacity-70" data-device-group="${escapeHtml(d.binding_id)}">${deviceHeaderHtml(d.name, false, false)}</div>`);
+        parts.push(`<div class="pb-1 opacity-70" data-device-group="${escapeHtml(d.binding_id)}">${deviceHeaderHtml(d.name, false, false, 0, '', parts.length === 0)}</div>`);
         return;
       }
       const list = (remoteProfiles.get(d.binding_id) || []).filter(p => p && p.name !== 'muse' && p.backend !== 'muse');
@@ -227,7 +236,7 @@
       }
       parts.push(`
         <div class="space-y-1 pb-1" data-device-group="${escapeHtml(d.binding_id)}">
-          ${deviceHeaderHtml(d.name, true, false, devUnread)}
+          ${deviceHeaderHtml(d.name, true, false, devUnread, '', parts.length === 0)}
           <div class="pl-2 space-y-1">${bodyHtml}</div>
         </div>`);
     });
@@ -236,8 +245,8 @@
     if (museEnabled || isCloudMuse) {
       parts.push(`
         <div class="space-y-1 pt-0.5" data-device-group="muse">
-          <div class="flex items-center gap-2 px-1" style="padding-top:8px;padding-bottom:2px;${isCloudMuse ? '' : 'margin-top:6px;border-top:1px solid rgba(148,163,184,.28)'}">
-            <span class="flex items-center gap-1.5 min-w-0">
+          <div class="flex items-center gap-2 px-1" style="padding-top:8px;padding-bottom:2px;${parts.length === 0 ? '' : 'margin-top:6px;border-top:1px solid rgba(148,163,184,.28)'}">
+            <span class="flex items-center gap-1.5 min-w-0" style="height:26px">
               <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:#e879f9"></span>
               <span class="text-[11px] font-semibold text-slate-200 truncate">${escapeHtml(t('云端 Muse'))}</span>
             </span>
@@ -261,7 +270,9 @@
         </div>`);
     }
 
+    const prevScrollTop = box.scrollTop;
     box.innerHTML = parts.join('');
+    box.scrollTop = prevScrollTop;
     box.querySelectorAll('[data-remote-act]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -278,9 +289,6 @@
     box.querySelectorAll('[data-remote-binding]:not([data-remote-act])').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const picker = document.getElementById('profile-list');
-        if (picker) picker.classList.add('hidden');
-        if (typeof state !== 'undefined') state.profilePickerOpen = false;
         global.VibeAccountWorkspace.switchDevice(btn.dataset.remoteBinding, btn.dataset.remoteProfile || '');
       });
     });
@@ -288,9 +296,6 @@
     if (museBtn && !isCloudMuse) {
       museBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const picker = document.getElementById('profile-list');
-        if (picker) picker.classList.add('hidden');
-        if (typeof state !== 'undefined') state.profilePickerOpen = false;
         global.VibeAccountWorkspace.switchToMuse();
       });
     }
@@ -414,7 +419,31 @@
     }
   });
 
-  global.VibeSidebarWorkspaces = { refresh, syncWorkspaceChrome, getRemoteUnreadTotal, applyEventMessage };
+  function prepareSwitch(prevBindingId, nextBindingId, nextProfile = '') {
+    if (prevBindingId && typeof state !== 'undefined' && Array.isArray(state.profiles) && state.profiles.length) {
+      remoteProfiles.set(
+        prevBindingId,
+        state.profiles.filter(p => p && p.name !== 'muse' && p.backend !== 'muse').map(p => ({ ...p, is_current: false })),
+      );
+    }
+    if (nextBindingId && typeof state !== 'undefined') {
+      if (remoteProfiles.has(nextBindingId)) {
+        const cached = remoteProfiles.get(nextBindingId) || [];
+        const activeName = nextProfile === 'default' && !cached.some(p => p && p.name === 'default') ? 'agy' : nextProfile;
+        state.profiles = cached.map((p, idx) => ({
+          ...p,
+          is_current: activeName ? p.name === activeName : idx === 0,
+        }));
+        const curObj = state.profiles.find(p => p.is_current);
+        if (curObj && curObj.email) state.currentProfileEmail = curObj.email;
+      } else if (prevBindingId && prevBindingId !== nextBindingId) {
+        state.profiles = [];
+        state.currentProfileEmail = '';
+      }
+    }
+  }
+
+  global.VibeSidebarWorkspaces = { refresh, syncWorkspaceChrome, getRemoteUnreadTotal, applyEventMessage, prepareSwitch };
   global.formatRelayProfileHeader = formatHeader;
   global.renderRelayHierarchyProfiles = renderHierarchy;
 })(window);

@@ -51,7 +51,7 @@ window.mountAccountPanel=(root,api,lang,onClose)=>{
 window.addEventListener('load',async()=>{
  const entries=document.querySelectorAll('[data-relay-account]');
  if (document.body.dataset.vibeoneRelay) {
-   if(entries.length!==2||requests!==1||document.querySelector('h1').textContent!=='VibeOne Relay')return;
+   if(entries.length!==2||requests!==1||document.querySelector('h1').textContent!=='VibeOne')return;
    entries[0].click();
    const dialog=document.querySelector('dialog');
    finish();

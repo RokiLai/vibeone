@@ -23,10 +23,10 @@
     '.vap-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;border:1px solid #232f46;background:#0b0f17}.vap-tab{min-height:38px;padding:6px 8px;border-radius:8px;border:1px solid transparent;background:transparent;color:#94a3b8;font-size:13px;font-weight:500;cursor:pointer}.vap-tab[aria-selected="true"]{background:#171f30;border-color:#2c3b57;color:#f8fafc;font-weight:600}.vap-tab:disabled{opacity:.5;cursor:not-allowed}',
     '.vap-banner{border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.45;word-break:break-word}.vap-banner-error{border:1px solid rgba(244,63,94,.42);background:rgba(136,19,55,.38);color:#fecdd3}.vap-banner-notice{border:1px solid rgba(16,185,129,.38);background:rgba(6,78,59,.35);color:#a7f3d0}.vap-banner-warn{border:1px solid rgba(245,158,11,.42);background:rgba(120,53,15,.35);color:#fde68a}',
     '.vap-hint{margin:0;font-size:12px;line-height:1.45;color:#94a3b8}.vap-form{display:flex;flex-direction:column;gap:12px}.vap-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#cbd5e1}.vap-input{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid #232f46;background:#0b0f17;color:#f8fafc;font-size:16px;outline:none}.vap-input:focus{border-color:#38bdf8}.vap-input:disabled{opacity:.6}',
-    '.vap-btn{min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid transparent;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}.vap-btn:disabled{opacity:.5;cursor:not-allowed}.vap-btn-primary{width:100%;background:#0284c7;color:#fff}.vap-btn-primary:hover:not(:disabled){background:#0369a1}.vap-btn-secondary{background:#171f30;border-color:#232f46;color:#e2e8f0;font-size:12px;min-height:36px;padding:6px 10px}.vap-btn-secondary:hover:not(:disabled){background:#232f46}.vap-btn-danger{background:rgba(136,19,55,.4);border-color:rgba(244,63,94,.4);color:#fda4af;font-size:12px;min-height:36px;padding:6px 10px;flex-shrink:0}.vap-btn-danger:hover:not(:disabled){background:rgba(136,19,55,.72)}',
+    '.vap-btn{min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid transparent;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}.vap-btn:disabled{opacity:.5;cursor:not-allowed}.vap-btn-primary{width:100%;background:#0284c7;color:#fff}.vap-btn-primary:hover:not(:disabled){background:#0369a1}.vap-btn-secondary{background:#171f30;border-color:#232f46;color:#e2e8f0;font-size:12px;min-height:36px;padding:6px 10px}.vap-btn-secondary:hover:not(:disabled){background:#232f46}.vap-btn-danger{background:rgba(136,19,55,.4);border-color:rgba(244,63,94,.4);color:#fda4af;font-size:12px;min-height:36px;padding:6px 10px;flex-shrink:0}.vap-btn-danger:hover:not(:disabled){background:rgba(136,19,55,.72)}.vap-btn-sm{min-height:28px;padding:3px 8px;font-size:11px;border-radius:8px}',
     '.vap-code-box{padding:14px 12px;border-radius:12px;border:1px dashed rgba(245,158,11,.55);background:#0b0f17;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:15px;letter-spacing:.04em;color:#fef08a;text-align:center;word-break:break-all;user-select:all;-webkit-user-select:all}.vap-check-row{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45;color:#e2e8f0;cursor:pointer}.vap-check-row input{margin-top:3px;width:18px;height:18px;flex-shrink:0;accent-color:#10b981}',
-    '.vap-account-card{padding:12px;border-radius:12px;border:1px solid #232f46;background:#171f30;display:flex;flex-direction:column;gap:8px}.vap-account-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.vap-email-wrap{min-width:0;display:flex;flex-direction:column;gap:4px}.vap-email{font-size:14px;font-weight:600;color:#f8fafc;overflow-wrap:anywhere}.vap-badge-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.vap-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:500}.vap-badge-muted{background:rgba(148,163,184,.16);color:#cbd5e1}.vap-badge-warn{background:rgba(245,158,11,.16);color:#fcd34d}.vap-badge-current{background:rgba(16,185,129,.18);color:#6ee7b7}',
-    '.vap-section-label{font-size:12px;font-weight:600;color:#cbd5e1}.vap-sessions{display:flex;flex-direction:column;gap:8px}.vap-sessions-fold{border-top:1px solid #1e293b;padding-top:10px}.vap-sessions-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:#94a3b8;padding:4px 2px}.vap-sessions-fold>summary::-webkit-details-marker{display:none}.vap-sessions-fold[open]>summary{color:#e2e8f0;margin-bottom:8px}.vap-session-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid #232f46;background:#0b0f17}.vap-session-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}.vap-session-id{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vap-session-meta{font-size:11px;color:#94a3b8}.vap-actions-nowrap{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;flex-shrink:0}.vap-loading{padding:24px 8px;text-align:center;font-size:13px;color:#94a3b8}.vap-empty{padding:12px;text-align:center;font-size:12px;color:#94a3b8;border:1px dashed #232f46;border-radius:10px}',
+    '.vap-account-card{padding:12px;border-radius:12px;border:1px solid #232f46;background:#171f30;display:flex;flex-direction:column;gap:8px}.vap-account-compact{padding:8px 12px}.vap-account-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.vap-email-wrap{min-width:0;display:flex;flex-direction:column;gap:4px}.vap-email{font-size:14px;font-weight:600;color:#f8fafc;overflow-wrap:anywhere}.vap-badge-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.vap-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:500}.vap-badge-muted{background:rgba(148,163,184,.16);color:#cbd5e1}.vap-badge-warn{background:rgba(245,158,11,.16);color:#fcd34d}.vap-badge-current{background:rgba(16,185,129,.18);color:#6ee7b7}',
+    '.vap-section-label{font-size:12px;font-weight:600;color:#cbd5e1}.vap-sessions{display:flex;flex-direction:column;gap:8px}.vap-sessions-fold{border-top:1px solid #1e293b;padding-top:10px}.vap-sessions-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:#cbd5e1;padding:6px 4px;border-radius:8px;user-select:none}.vap-sessions-fold>summary:hover{background:rgba(148,163,184,.08)}.vap-sessions-fold>summary::-webkit-details-marker{display:none}.vap-sessions-fold>summary::after{content:"";width:6px;height:6px;border-right:1.8px solid #64748b;border-bottom:1.8px solid #64748b;transform:rotate(-45deg);transition:transform .16s ease;margin-right:4px;flex-shrink:0}.vap-sessions-fold[open]>summary{color:#f8fafc;margin-bottom:8px}.vap-sessions-fold[open]>summary::after{transform:rotate(45deg);border-color:#94a3b8}.vap-device-group{border-radius:12px;border:1px solid #232f46;background:#0b0f17;overflow:hidden}.vap-device-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px}.vap-device-row+.vap-device-row{border-top:1px solid rgba(51,65,85,.5)}.vap-session-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid #232f46;background:#0b0f17}.vap-session-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}.vap-session-id{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vap-session-meta{font-size:11px;color:#94a3b8}.vap-actions-nowrap{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;flex-shrink:0}.vap-loading{padding:24px 8px;text-align:center;font-size:13px;color:#94a3b8}.vap-empty{padding:12px;text-align:center;font-size:12px;color:#94a3b8;border:1px dashed #232f46;border-radius:10px}',
   ].join('\n');
 
   const normalizeLang = (lang) => (String(lang || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh');
@@ -81,7 +81,7 @@
 
     const state = {
       view: 'loading', tab: 'login', email: '', invite: '', recoveryInput: '',
-      busy: false, refreshing: false, revokingId: '',
+      busy: false, revokingId: '', renamingId: '', renameVal: '', savingRename: false, sessionsOpen: false,
       accountEmail: '', emailVerified: false, sessions: [],
       recoveryCode: '', recoverySource: '', recoveryConfirmed: false, copied: false,
       error: '', notice: '',
@@ -255,27 +255,24 @@
       render();
     }
 
-    async function handleRefresh() {
-      if (destroyed || state.refreshing || state.revokingId) return;
-      state.refreshing = true;
-      state.error = '';
-      render();
+    async function handleRenameSession(sess) {
+      const next = String(state.renameVal || '').trim();
+      if (destroyed || !sess || !next || state.savingRename || state.revokingId || typeof api.renameSession !== 'function') return;
+      state.savingRename = true; state.error = ''; state.notice = ''; render();
       try {
-        const res = await api.me();
+        const res = await api.renameSession(sess.session_id, next);
         if (destroyed) return;
-        if (res && res.email) { applyAccountPayload(res); state.view = 'account'; }
-        else resetToAuth('', '');
+        sess.label = (res && res.label) || next;
+        state.renamingId = ''; state.renameVal = ''; state.notice = t('设备名称已更新');
       } catch (err) {
         if (destroyed) return;
         if (err && err.code === 'unauthorized') resetToAuth('', mapErrorMessage(err, t));
         else state.error = mapErrorMessage(err, t);
-      } finally {
-        if (!destroyed) { state.refreshing = false; render(); }
-      }
+      } finally { if (!destroyed) { state.savingRename = false; render(); } }
     }
 
     async function handleRevoke(session) {
-      if (destroyed || !session || state.refreshing || state.revokingId) return;
+      if (destroyed || !session || state.revokingId) return;
       state.revokingId = session.session_id;
       state.error = '';
       state.notice = '';
@@ -396,25 +393,13 @@
       appendHeader(card, t('多设备账号'), t('Passkey 账号与会话管理'));
       appendBanners(card);
 
-      const infoCard = el('div', { className: 'vap-account-card' });
-      const top = el('div', { className: 'vap-account-top' });
-      const emailWrap = el('div', { className: 'vap-email-wrap' });
-      emailWrap.appendChild(el('div', { className: 'vap-session-meta' }, t('当前账号')));
-      emailWrap.appendChild(el('div', { 'data-role': 'account-email', className: 'vap-email' }, state.accountEmail));
+      const infoCard = el('div', { className: 'vap-account-card vap-account-compact' });
+      const emailRow = el('div', { className: 'vap-badge-row' });
+      emailRow.appendChild(el('span', { 'data-role': 'account-email', className: 'vap-email' }, state.accountEmail));
       if (!state.emailVerified) {
-        const badges = el('div', { className: 'vap-badge-row' });
-        badges.appendChild(el('span', { 'data-role': 'email-unverified-badge', className: 'vap-badge vap-badge-warn' }, t('邮箱未验证')));
-        emailWrap.appendChild(badges);
+        emailRow.appendChild(el('span', { 'data-role': 'email-unverified-badge', className: 'vap-badge vap-badge-warn' }, t('邮箱未验证')));
       }
-      top.appendChild(emailWrap);
-
-      const refreshBtn = el('button', {
-        type: 'button', 'data-role': 'refresh-btn', disabled: state.refreshing || Boolean(state.revokingId), className: 'vap-btn vap-btn-secondary',
-      }, state.refreshing ? t('刷新中...') : t('刷新'));
-      listen(refreshBtn, 'click', handleRefresh);
-      top.appendChild(refreshBtn);
-      infoCard.appendChild(top);
-      global.VibeAccountQr?.mountQrApproveButton?.(infoCard, t, (m) => { state.notice = m; state.error = ''; render(); }, showError);
+      infoCard.appendChild(emailRow);
       card.appendChild(infoCard);
 
       if (typeof global.mountDevicesSection === 'function' && typeof global.createDevicesApi === 'function') {
@@ -424,31 +409,47 @@
         devicesCleanup = global.mountDevicesSection(slot, global.createDevicesApi(), resolvedLang, current?.session_id);
       }
 
-      const fold = el('details', { className: 'vap-sessions-fold' });
+      const fold = el('details', { className: 'vap-sessions-fold', open: state.sessionsOpen ? '' : false });
+      listen(fold, 'toggle', () => { state.sessionsOpen = Boolean(fold.open); });
       fold.appendChild(el('summary', null, `${t('已登录设备')} (${state.sessions.length})`));
-      const list = el('div', { 'data-role': 'session-list', className: 'vap-sessions' });
+      const list = el('div', { 'data-role': 'session-list', className: state.sessions.length ? 'vap-device-group' : 'vap-sessions' });
       if (!state.sessions.length) {
         list.appendChild(el('div', { 'data-role': 'empty-sessions', className: 'vap-empty' }, t('暂无活跃会话')));
       } else {
+        const canRename = typeof api.renameSession === 'function', locked = Boolean(state.revokingId || state.savingRename);
         state.sessions.forEach((sess) => {
-          const row = el('div', { 'data-role': 'session-row', 'data-session-id': sess.session_id, className: 'vap-session-row' });
-          const info = el('div', { className: 'vap-session-info' });
-          const badgeRow = el('div', { className: 'vap-badge-row' });
+          const row = el('div', { 'data-role': 'session-row', 'data-session-id': sess.session_id, className: 'vap-device-row' });
+          const info = el('div', { className: 'vap-session-info' }), badgeRow = el('div', { className: 'vap-badge-row' });
           badgeRow.appendChild(el('span', { 'data-role': 'session-badge', className: sess.current ? 'vap-badge vap-badge-current' : 'vap-badge vap-badge-muted' }, sess.current ? t('当前设备') : t('其他设备')));
-          badgeRow.appendChild(el('span', { 'data-role': 'session-id', className: 'vap-session-id', title: sess.session_id }, sess.session_id));
+          badgeRow.appendChild(el('span', { 'data-role': 'session-id', className: 'vap-session-id', title: sess.session_id }, sess.label || sess.session_id));
           info.appendChild(badgeRow);
           info.appendChild(el('div', { 'data-role': 'session-created', className: 'vap-session-meta' }, formatUtcSeconds(sess.created_at)));
+          if (state.renamingId === sess.session_id) {
+            const inp = el('input', { type: 'text', 'data-role': 'session-rename-input', className: 'vap-input', value: state.renameVal, placeholder: t('输入设备名称'), disabled: locked });
+            listen(inp, 'input', (e) => { state.renameVal = e.target.value; });
+            info.appendChild(inp);
+          }
           row.appendChild(info);
-          const isRevoking = state.revokingId === sess.session_id;
-          const revokeLabel = isRevoking ? (sess.current ? t('退出中...') : t('撤销中...')) : (sess.current ? t('退出当前设备') : t('撤销此端'));
-          const revokeBtn = el('button', { type: 'button', 'data-role': 'revoke-btn', 'data-session-id': sess.session_id, disabled: state.refreshing || Boolean(state.revokingId), className: 'vap-btn vap-btn-danger' }, revokeLabel);
-          listen(revokeBtn, 'click', () => handleRevoke(sess));
-          row.appendChild(revokeBtn);
-          list.appendChild(row);
+          const acts = el('div', { className: 'vap-actions-nowrap' });
+          if (state.renamingId === sess.session_id) {
+            const saveBtn = el('button', { type: 'button', 'data-role': 'session-rename-save', disabled: locked, className: 'vap-btn vap-btn-secondary vap-btn-sm' }, t('保存'));
+            const cancelBtn = el('button', { type: 'button', 'data-role': 'session-rename-cancel', disabled: locked, className: 'vap-btn vap-btn-secondary vap-btn-sm' }, t('取消'));
+            listen(saveBtn, 'click', () => handleRenameSession(sess));
+            listen(cancelBtn, 'click', () => { state.renamingId = ''; state.renameVal = ''; render(); });
+            acts.appendChild(saveBtn); acts.appendChild(cancelBtn);
+          } else {
+            if (canRename) {
+              const renBtn = el('button', { type: 'button', 'data-role': 'session-rename-btn', 'data-session-id': sess.session_id, disabled: locked, className: 'vap-btn vap-btn-secondary vap-btn-sm' }, t('重命名'));
+              listen(renBtn, 'click', () => { state.sessionsOpen = true; state.renamingId = sess.session_id; state.renameVal = sess.label || ''; state.error = ''; render(); });
+              acts.appendChild(renBtn);
+            }
+            const revokeBtn = el('button', { type: 'button', 'data-role': 'revoke-btn', 'data-session-id': sess.session_id, disabled: locked, className: 'vap-btn vap-btn-danger vap-btn-sm' }, state.revokingId === sess.session_id ? (sess.current ? t('退出中...') : t('撤销中...')) : (sess.current ? t('退出当前设备') : t('撤销此端')));
+            listen(revokeBtn, 'click', () => handleRevoke(sess)); acts.appendChild(revokeBtn);
+          }
+          row.appendChild(acts); list.appendChild(row);
         });
       }
-      fold.appendChild(list);
-      card.appendChild(fold);
+      fold.appendChild(list); card.appendChild(fold);
     }
 
     function render() {
