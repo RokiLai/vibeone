@@ -43,6 +43,7 @@
     "app-composer.js",
     "app-picker-events.js",
     "app-home.js",
+    "app-profile-display.js",
     "app-profiles.js",
     "app-handoff.js",
     "app-collaboration-groups.js",

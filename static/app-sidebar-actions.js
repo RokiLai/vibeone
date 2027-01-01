@@ -492,9 +492,3 @@
       }
     }
 
-    $('btn-sidebar-refresh').addEventListener('click', () => {
-      loadSidebarSessions(true, { forceRefresh: true });
-      syncCurrentSession({ silent: true });
-      showToast('已刷新会话列表');
-    });
-

@@ -9,6 +9,7 @@
       const ZH_TO_EN = window.__VIBEONE_ZH_TO_EN || {};
 
       const ZH_PATTERNS = [
+        [/^该邮箱已登录于账号 (.+)，请直接切换使用$/, (_, p) => `This email is already signed in to account ${p}. Switch to that account to continue.`],
         [/^账号:\s*(.+)$/, (_, p) => `Account: ${p}`],
         [/^账号登录 · (.+)$/, (_, p) => `Account Sign-In · ${p}`],
         [/^已切换账号:\s*(.+)$/, (_, p) => `Switched to account: ${p}`],

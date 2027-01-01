@@ -1,6 +1,7 @@
 // Static zh -> en dictionary for VibeOne i18n
 window.__VIBEONE_ZH_TO_EN = {
         // Offline & Auth
+        '重复': 'Duplicate',
         '无法连接服务器': 'Cannot reach server',
         '当前处于离线状态或服务器暂时不可达，恢复网络后将自动重连。': 'You are offline or the server is unreachable. Reconnecting automatically once back online.',
         '当前设备已断网，恢复网络连接后将自动重连。': 'Device is offline. Will reconnect automatically when back online.',
@@ -30,8 +31,6 @@ window.__VIBEONE_ZH_TO_EN = {
         '未命名会话': 'Untitled Session',
         '预览图片': 'Image Preview',
         '连接状态': 'Connection status',
-        '刷新会话列表': 'Refresh sessions',
-        '已刷新会话列表': 'Sessions refreshed',
         '设为常驻目录，禁止自动归档': 'Keep this directory out of automatic archiving',
         '取消常驻，恢复自动归档': 'Resume automatic archiving for this directory',
         '已设为常驻目录，不会自动归档': 'This directory is exempt from automatic archiving',

@@ -145,7 +145,7 @@
   }
 
   function mountSidebarScanButton() {
-    const refreshBtn = document.getElementById('btn-sidebar-refresh');
+    const refreshBtn = document.getElementById('btn-sidebar-home');
     if (!refreshBtn || document.getElementById('btn-sidebar-qr-scan')) return;
     const t = (zh) => (document.documentElement.lang === 'en'
       ? (global.__VIBEONE_ACCOUNT_PANEL_ZH_TO_EN?.[zh] || global.__VIBEONE_ZH_TO_EN?.[zh] || zh)
@@ -185,7 +185,7 @@
         },
       }, t);
     });
-    refreshBtn.insertAdjacentElement('beforebegin', btn);
+    refreshBtn.insertAdjacentElement('afterend', btn);
   }
 
   mountSidebarScanButton();

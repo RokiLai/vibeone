@@ -11,15 +11,12 @@
       const lbl = $('profile-current-label');
       if (!lbl) return;
       const name = state.currentProfile;
-      const unknown = !name || (name === 'default' && !state.currentProfileEmail &&
-        !(state.profiles || []).some((p) => p.name === 'default' || p.name === 'agy'));
-      const label = profileDisplayName(name);
-      const baseText = unknown ? '未登录' : state.currentProfileEmail
-        ? `${label} · ${state.currentProfileEmail}` : `账号: ${label}`;
+      const { unknown, label, text } = profileHeaderIdentity(name, state.profiles || [], state.currentProfileEmail);
       const relayText = typeof window !== 'undefined' && typeof window.formatRelayProfileHeader === 'function'
         ? window.formatRelayProfileHeader(unknown ? '' : label)
         : null;
-      lbl.textContent = relayText || baseText;
+      lbl.textContent = relayText || text;
+      lbl.title = unknown ? '' : profileTooltip({name});
       if (typeof renderProfileToggleUnreadBadge === 'function') renderProfileToggleUnreadBadge();
     }
 
@@ -41,12 +38,12 @@
           const isDeleting = state.deletingProfile === p.name;
           const isMuse = p.backend === 'muse';
           const canDelete = p.deletable !== false && !isMuse;
-          const sub = isMuse ? '远程记忆与工具' : (logged ? (p.email || '已登录') : '未登录（点击登录）');
+          const sub = isMuse ? '远程记忆与工具' : (logged ? (profileEmail(p) ? '' : '已登录') : '未登录（点击登录）');
           const engineTag = p.backend === 'codex'
-            ? '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
+            ? '<span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
             : isMuse
-            ? '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-fuchsia-500/20 text-fuchsia-300 text-[9px] border border-fuchsia-500/30 shrink-0">Muse</span>'
-            : '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
+            ? '<span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded bg-fuchsia-500/20 text-fuchsia-300 text-[9px] border border-fuchsia-500/30 shrink-0">Muse</span>'
+            : '<span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
           const busyTag = p.busy_count > 0 ? '<span class="px-1 rounded bg-indigo-500/25 text-indigo-300 text-[9px]">运行中</span>' : '';
           const unreadTag = typeof buildProfileUnreadBadgeHtml === 'function' ? buildProfileUnreadBadgeHtml(p.unread_count) : '';
           let rightLabel = '去登录';
@@ -61,8 +58,7 @@
             rightLabel = '切换中...';
             rightClass = 'text-amber-300 animate-pulse';
           } else if (isCur) {
-            rightLabel = '✓';
-            rightClass = 'text-emerald-300 text-[13px]';
+            rightLabel = '';
           } else if (logged) {
             rightLabel = '';
           }
@@ -144,7 +140,7 @@
               <button
                 type="button"
                 data-profile-name="${escapeHtml(p.name)}"
-                data-profile-backend="${escapeHtml(p.backend || 'agy')}"
+                data-profile-backend="${escapeHtml(p.backend || 'agy')}" title="${escapeHtml(profileTooltip(p))}"
                 data-logged-in="${logged ? '1' : '0'}"
                 ${disableRow ? 'disabled' : ''}
                 class="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-left text-[11px] transition ${
@@ -158,8 +154,8 @@
                 <span class="min-w-0 flex-1 flex items-center">
                   ${engineTag}
                   <span class="min-w-0 flex items-baseline gap-1.5">
-                    <span class="font-medium shrink-0">${escapeHtml(profileDisplayName(p.name))}${unreadTag}</span>
-                    <span class="text-[10px] opacity-60 truncate">${escapeHtml(sub)}</span>
+                    <span class="font-medium truncate">${escapeHtml(profileLabel(p))}</span>${unreadTag}
+                    <span class="text-[10px] opacity-60 truncate">${escapeHtml(sub)}</span>${profileDuplicateTag(p)}
                   </span>
                 </span>
                 <span class="flex items-center gap-1 shrink-0 ml-auto">${busyTag}<span class="text-[10px] shrink-0 ${rightClass}">${rightLabel}</span></span>

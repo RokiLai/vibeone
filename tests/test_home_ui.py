@@ -119,10 +119,6 @@ class HomeUiTest(unittest.TestCase):
         self.assertRegex(html, r'id="btn-sidebar-home"[^>]*title="返回首页"')
         self.assertLess(
             html.index('id="btn-sidebar-home"'),
-            html.index('id="btn-sidebar-refresh"'),
-        )
-        self.assertLess(
-            html.index('id="btn-sidebar-home"'),
             html.index('id="sidebar-actions-section"'),
         )
 

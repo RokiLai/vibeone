@@ -53,11 +53,10 @@
             : p.warm
               ? '<span class="text-[10px] text-emerald-300 shrink-0">已预热</span>'
               : '<span class="text-[10px] text-slate-400 shrink-0">按需启动</span>';
-          const emailHint = p.email ? `<span class="text-[11px] text-slate-400 truncate">${escapeHtml(p.email)}</span>` : '';
           return `
             <button
               type="button"
-              data-handoff-profile="${escapeHtml(p.name)}"
+              data-handoff-profile="${escapeHtml(p.name)}" title="${escapeHtml(profileTooltip(p))}"
               class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs transition active:scale-[0.99] ${
                 isSelected
                   ? 'bg-blue-600/25 border border-blue-500/45 text-blue-100'
@@ -66,8 +65,7 @@
             >
               <span class="flex items-center gap-2 min-w-0 flex-1">
                 ${badge}
-                <span class="font-medium shrink-0">${escapeHtml(profileDisplayName(p.name))}</span>
-                ${emailHint}
+                <span class="font-medium truncate">${escapeHtml(profileLabel(p))}</span>
               </span>
               ${statusLabel}
             </button>

@@ -68,11 +68,10 @@
   }
 
   function renderRemoteAccountRow(d, p) {
-    const name = p.name === 'default' ? 'agy' : p.name;
     const isCodex = p.backend === 'codex';
     const tag = isCodex
-      ? '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
-      : '<span class="mr-1.5 w-[32px] text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
+      ? '<span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/30 shrink-0">Codex</span>'
+      : '<span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded bg-blue-500/20 text-blue-300 text-[9px] border border-blue-500/30 shrink-0">Agy</span>';
     const sub = p.logged_in ? (p.email || '已登录') : '未登录';
     const busyTag = Number(p.busy_count) > 0
       ? `<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/35 shrink-0">${Number(p.busy_count)} ${escapeHtml(t('运行中'))}</span>`
@@ -108,8 +107,7 @@
         <span class="min-w-0 flex-1 flex items-center">
           ${tag}
           <span class="min-w-0 flex items-baseline gap-1.5">
-            <span class="font-medium shrink-0">${escapeHtml(name)}${unreadTag}</span>
-            <span class="text-[10px] opacity-60 truncate">${escapeHtml(sub)}</span>
+            <span class="text-[11px] truncate">${escapeHtml(sub)}</span>${unreadTag}
           </span>
         </span>
         ${busyTag}
@@ -252,13 +250,11 @@
                   : 'bg-bg/80 hover:bg-card border border-border/50 text-slate-200'
               }">
               <span class="min-w-0 flex-1 flex items-center">
-                <span class="mr-1.5 w-[32px] text-center py-[1px] rounded text-[9px] shrink-0" style="background:rgba(232,121,249,.18);color:#f0abfc;border:1px solid rgba(232,121,249,.35)">Muse</span>
+                <span class="mr-1.5 w-10 whitespace-nowrap text-center py-[1px] rounded text-[9px] shrink-0" style="background:rgba(232,121,249,.18);color:#f0abfc;border:1px solid rgba(232,121,249,.35)">Muse</span>
                 <span class="min-w-0 flex items-baseline gap-1.5">
-                  <span class="font-medium shrink-0">muse</span>
                   <span class="text-[10px] opacity-60 truncate">${escapeHtml(t('云端常驻'))}</span>
                 </span>
               </span>
-              ${isCloudMuse ? '<span class="text-[13px] shrink-0 text-emerald-300">✓</span>' : ''}
             </button>
             <span class="w-6 shrink-0" aria-hidden="true"></span>
           </div>
@@ -411,8 +407,6 @@
 
   const toggleBtn = document.getElementById('btn-profile-toggle');
   if (toggleBtn) toggleBtn.addEventListener('click', () => { refresh({ fetchProfiles: true }); });
-  const refreshBtn = document.getElementById('btn-sidebar-refresh');
-  if (refreshBtn) refreshBtn.addEventListener('click', () => { refresh({ fetchProfiles: true }); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && isReady()) {
       ensureEventStream();

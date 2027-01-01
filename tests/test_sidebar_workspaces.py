@@ -13,7 +13,7 @@ class SidebarWorkspacesTests(unittest.TestCase):
     def test_unified_dropdown_hierarchy_and_standalone_muse(self):
         scripts = "\n".join(
             (ROOT / "static" / f).read_text(encoding="utf-8")
-            for f in ("app-unread.js", "app-sidebar-workspaces.js", "app-profiles.js")
+            for f in ("app-unread.js", "app-sidebar-workspaces.js", "app-profile-display.js", "app-profiles.js")
         )
         html = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body data-vibeone-relay="1">
         <button id="btn-sidebar-open" type="button"></button>
@@ -70,7 +70,7 @@ class SidebarWorkspacesTests(unittest.TestCase):
         window.addEventListener('load', async () => {
           try {
             await window.VibeSidebarWorkspaces.refresh();
-            if ($('profile-current-label').textContent !== 'Mac mini / agy2') throw Error('bad_header:' + $('profile-current-label').textContent);
+            if ($('profile-current-label').textContent !== 'Mac mini / a@example.com') throw Error('bad_header:' + $('profile-current-label').textContent);
             const list = $('profile-list');
             const groups = Array.from(list.querySelectorAll('[data-device-group]')).map(g => g.dataset.deviceGroup);
             if (groups.join(',') !== 'b1,b2,b3,muse') throw Error('groups:' + groups.join(','));

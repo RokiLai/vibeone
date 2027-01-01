@@ -417,6 +417,7 @@ print(JSON.stringify({{
         boot_js = (ROOT / "static" / "app-bootstrap.js").read_text(encoding="utf-8")
         helpers_js = (ROOT / "static" / "app-chat-helpers.js").read_text(encoding="utf-8")
         ws_js = (ROOT / "static" / "app-websocket.js").read_text(encoding="utf-8")
+        display_js = (ROOT / "static" / "app-profile-display.js").read_text(encoding="utf-8")
         profiles_js = (ROOT / "static" / "app-profiles.js").read_text(encoding="utf-8")
         harness = f"""
 {self._dom_preamble()}
@@ -439,6 +440,7 @@ function renderAllItems(items) {{ state.items = items.slice(); state.itemsById =
 {boot_js}
 {helpers_js}
 {ws_js}
+{display_js}
 {profiles_js}
 
 state.booted = true; state.currentProfile = 'codex'; state.currentSessionId = 'c1';
