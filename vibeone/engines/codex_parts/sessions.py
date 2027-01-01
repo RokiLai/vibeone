@@ -3,11 +3,13 @@
 import asyncio
 import os
 import time
+from functools import cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import WebSocket
 
+from ... import session_auto_archive
 from ... import config
 from ...handoff import delete_pending_handoff
 from ...home_view import collect_affected_session_clients, notify_clients_removed
@@ -89,6 +91,7 @@ class CodexSessionsMixin:
             threads = [t for t in (res.get("data") or []) if isinstance(t, dict)]
             self._thread_list_cache = threads
             self._thread_list_cache_time = time.time()
+            session_auto_archive.observe_remote(self, threads)
             if not fut.done():
                 fut.set_result(threads)
             return threads
@@ -107,6 +110,7 @@ class CodexSessionsMixin:
         include_archived: bool = False,
         force_refresh: bool = False,
     ) -> List[Dict[str, Any]]:
+        session_auto_archive.profile_seen(self)
         hidden = set() if include_hidden else self._get_hidden_sessions()
         hidden_dirs = [] if include_hidden else self._get_hidden_workdirs()
         is_hidden_dir = self._build_hidden_workdir_matcher(hidden_dirs)
@@ -125,6 +129,7 @@ class CodexSessionsMixin:
         inode_to_cwd: Dict[Tuple[int, int], str] = {}
         cwd_to_inode: Dict[str, Optional[Tuple[int, int]]] = {}
 
+        @cache
         def resolve_group_cwd(raw_cwd: str) -> str:
             canon = self._canonical_workdir(raw_cwd) or raw_cwd
             if canon in cwd_to_inode:
@@ -152,18 +157,18 @@ class CodexSessionsMixin:
 
         empty_tracked = self._get_empty_sessions()
         reclaimed_sids: Set[str] = set()
-        for row in self.store.list_sessions(limit=200, profile=self.current_profile):
+        for row in self.store._list_session_summaries(limit=200, profile=self.current_profile):
             sid = row["session_id"]
             cwd = resolve_group_cwd(row["workdir"])
-            item_count = int(row["item_count"] or 0)
+            has_history = row["has_local_history"]
             rt = self._runtimes.get(sid)
             if (
                 sid not in visible_override
                 and sid not in archived_map
                 and not (rt and (rt.is_busy or rt.pending_permissions or rt.items))
-                and (item_count == 0 or sid in empty_tracked)
+                and (not has_history or sid in empty_tracked)
             ):
-                if item_count == 0:
+                if not has_history:
                     self.store.delete_session(sid)
                     self._runtimes.pop(sid, None)
                     self._remove_from_thread_cache(sid)
@@ -180,7 +185,7 @@ class CodexSessionsMixin:
                 "dir_name": Path(cwd).name or cwd,
                 "title": row["title"] or "新会话",
                 "updated_at": float(row["updated_at"] or 0),
-                "has_local_history": item_count > 0,
+                "has_local_history": has_history,
                 "is_current": sid == cur_sid,
             }
 
@@ -269,6 +274,12 @@ class CodexSessionsMixin:
             }
 
         unread_map = self.get_unread_map()
+        for sid, path, title, ts in session_auto_archive.extra_history(self, merged, hidden, is_hidden_dir):
+            if include_archived or sid not in archived_map:
+                cwd = resolve_group_cwd(path)
+                merged[sid] = {"session_id": sid, "cwd": cwd, "title": title,
+                               "dir_name": Path(cwd).name or cwd, "updated_at": ts,
+                               "has_local_history": sid in sessions_with_items}
         items = list(merged.values())
         for it in items:
             sid = it["session_id"]

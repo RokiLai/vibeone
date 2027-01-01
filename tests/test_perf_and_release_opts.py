@@ -121,8 +121,8 @@ class TestAtomicWebSync(unittest.TestCase):
             self.assertEqual((dst / "static" / "app.bundle.js").read_text(encoding="utf-8"), "console.log('v1');")
 
 
-class TestFtsBatchedRebuild(unittest.TestCase):
-    def test_batched_fts5_rebuild_and_recovery_from_old_schema(self) -> None:
+class TestRetiredIndex(unittest.TestCase):
+    def test_removing_legacy_index_preserves_every_message_on_reopen(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "legacy.db"
             store = SessionStore(db_path)
@@ -132,21 +132,21 @@ class TestFtsBatchedRebuild(unittest.TestCase):
                 for i in range(1, 1201)
             ]
             store.upsert_items(entries)
-            # Simulate an older schema version before upgrade
-            store._conn.execute("DELETE FROM meta WHERE key = 'fts5_items_version'")
-            store._conn.execute("DROP TABLE IF EXISTS items_fts")
+            store.set_meta("fts5_items_version", 2)
+            store._conn.execute("CREATE VIRTUAL TABLE items_fts USING fts5(content)")
+            store._conn.execute("INSERT INTO items_fts(rowid,content) SELECT seq,payload FROM items")
             store._conn.commit()
             store._conn.close()
 
             reopened = SessionStore(db_path)
             try:
-                self.assertTrue(reopened._fts5_enabled)
-                hits_first = reopened.search_sessions("default", "token_0001")
-                hits_last = reopened.search_sessions("default", "token_1200")
-                self.assertEqual(len(hits_first), 1)
-                self.assertEqual(hits_first[0]["session_id"], "s1")
-                self.assertEqual(len(hits_last), 1)
-                self.assertEqual(hits_last[0]["session_id"], "s1")
+                self.assertIsNone(reopened.get_meta("fts5_items_version"))
+                self.assertEqual(reopened.load_items("s1"), [item for _, item in entries])
+                self.assertEqual(reopened.get_session("s1")["title"], "Legacy")
+                self.assertEqual(reopened._conn.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+                self.assertFalse(reopened._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE name GLOB 'items_fts*'"
+                ).fetchall())
             finally:
                 reopened._conn.close()
 

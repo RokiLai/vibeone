@@ -56,7 +56,7 @@ class SessionListPerfAndCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.get_session("s_empty"))
         self.assertEqual(self.store.get_sessions_with_items(), {"s1", "s2"})
 
-        # Deleting a non-empty session removes it from cache and FTS5
+        # Deleting a non-empty session removes it from cache and storage
         self.store.delete_session("s1")
         self.assertEqual(self.store.get_sessions_with_items(), {"s2"})
 

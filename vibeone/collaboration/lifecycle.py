@@ -5,6 +5,10 @@ from fastapi import HTTPException
 
 
 def mark_children(store, parents, archived):
+    mark_selected_children(store, parents, archived, None)
+
+
+def mark_selected_children(store, parents, archived, exempt):
     if not hasattr(store, "_conn") or not parents:
         return
     db = store._conn
@@ -18,6 +22,8 @@ def mark_children(store, parents, archived):
         rows = db.execute("SELECT DISTINCT child FROM collaboration_tasks WHERE parent=? AND child IS NOT NULL",
                           (parent,))
         for (child,) in rows:
+            if exempt and exempt(child):
+                continue
             if archived and child not in records:
                 records[child] = time.time()
                 linked[child] = records[child]

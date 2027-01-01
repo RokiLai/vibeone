@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlparse
 
 from fastapi import WebSocket
 
-from ... import config, quota
+from ... import config, quota, session_auto_archive
 from ...handoff import delete_pending_handoff
 from ...home_view import (
     collect_affected_session_clients,
@@ -107,6 +107,7 @@ class ACPSessionOpsMixin:
         target_set = set(target_sids)
 
         async with self._session_lock:
+            session_auto_archive.restored(self, target_set & self._get_archived_sessions().keys())
             restored = self._unarchive_sessions(target_set)
             for sid in target_sids:
                 local = self.store.get_session(sid)

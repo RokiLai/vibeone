@@ -105,6 +105,7 @@ class GeneralSessionFrontendTest(unittest.TestCase):
         if not os.path.exists(jsc):
             self.skipTest("jsc not available")
         general_js = (config.BASE_DIR / "static" / "app-general-session.js").read_text(encoding="utf-8")
+        dir_menu_js = (config.BASE_DIR / "static" / "app-sidebar-dir-menu.js").read_text(encoding="utf-8")
         sidebar_js = (config.BASE_DIR / "static" / "app-sidebar.js").read_text(encoding="utf-8")
         harness = f"""
 const classList = () => {{
@@ -173,6 +174,7 @@ function syncCurrentSession() {{}}
 function exitBatchArchiveMode() {{}}
 
 {general_js}
+{dir_menu_js}
 {sidebar_js}
 
 applyHeaderWorkdirState('/Users/roki/.vibeone/general', true);
@@ -185,11 +187,18 @@ const projLabel = els.headerDirLabel.textContent;
 requestNewGeneralSession();
 renderSidebarSessions({{ force: true }});
 
+const collectActions = (node) => {{
+  const out = [];
+  const act = node.getAttribute('data-sb-action');
+  if (act) out.push(act);
+  (node.children || []).forEach((c) => out.push(...collectActions(c)));
+  return out;
+}};
 const groupOrder = els.sidebarSessions.children.map((sec) => {{
   const header = sec.children[0];
   const toggleBtn = header.children[0];
   const actions = header.children[1];
-  const actionTypes = actions.children.map((b) => b.getAttribute('data-sb-action'));
+  const actionTypes = collectActions(actions);
   return {{ cwd: toggleBtn.getAttribute('data-cwd'), title: toggleBtn.title, actionTypes }};
 }});
 print(JSON.stringify({{ genDiffHidden, genLabel, projDiffHidden, projLabel, sentWs, groupOrder }}));

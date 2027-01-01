@@ -1,11 +1,11 @@
-"""Session lifecycle, search, items pagination, mode/model, and workspace HTTP routes."""
+"""Session lifecycle, items pagination, mode/model, and workspace HTTP routes."""
 
 import sqlite3
 from typing import Any, Callable, Dict, Optional, Set, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 
-from .. import config
+from .. import config, resident_workdirs
 from ..collaboration.lifecycle import mark_children
 from ..collaboration.folder import groups as collaboration_groups
 from ..handoff import execute_session_handoff, preview_session_handoff
@@ -19,6 +19,7 @@ from ..schemas import (
     NewSessionRequest,
     RemoveSessionRequest,
     RemoveWorkdirRequest,
+    ResidentWorkdirRequest,
     SwitchSessionRequest,
     SyncSessionRequest,
 )
@@ -117,6 +118,7 @@ def build_sessions_router(
             "current_session_id": cur_sid,
             "current_workdir": cur_workdir,
             "general_workdir": config.VIBEONE_GENERAL_WORKDIR,
+            "resident_workdirs": sorted(resident_workdirs.paths(mgr)),
             "sessions": sessions,
             "archived_sessions": archived_sessions,
             "collaboration_groups": collaboration_groups(getattr(mgr, "store", None)),
@@ -124,76 +126,6 @@ def build_sessions_router(
             "archived_collaboration_child_count": archived_child_count,
             "include_children": bool(include_children),
             "shortcuts": mgr.get_shortcut_dirs(),
-        }
-
-    @router.get("/api/sessions/search")
-    async def search_sessions_api(
-        q: str = Query(default="", max_length=200),
-        profile: Optional[str] = None,
-        session_id: Optional[str] = None,
-        view: Optional[str] = None,
-        scope: str = Query(default="active"),
-        limit: int = Query(default=50, ge=1, le=200),
-        include_children: bool = False,
-        _token: str = Depends(require_http_auth),
-    ):
-        manager = get_manager()
-        requested_profile = str(profile or "").strip()
-        if requested_profile:
-            try:
-                mgr = manager.get_manager(requested_profile)
-            except Exception as exc:
-                raise HTTPException(status_code=400, detail=str(exc))
-        else:
-            mgr = manager.active
-
-        is_home_view = normalize_view_mode(view) == VIEW_HOME
-        cur_sid = None if is_home_view else (str(session_id or "").strip() or mgr.session_id)
-        query_str = str(q or "").strip()
-        if not query_str:
-            return {
-                "current_profile": mgr.current_profile,
-                "query": "",
-                "scope": scope,
-                "results": [],
-                "hidden_collaboration_children": 0,
-                "include_children": bool(include_children),
-            }
-
-        child_ids = _load_collaboration_child_ids(mgr, manager)
-        eff_limit = limit if isinstance(limit, int) else 50
-        fetch_limit = min(200, eff_limit + len(child_ids)) if (not include_children and child_ids) else eff_limit
-        raw_results = await mgr.search_sessions(
-            query_str,
-            scope=scope,
-            active_session_id=cur_sid,
-            limit=fetch_limit,
-        )
-        results = []
-        hidden_children = 0
-        for row in raw_results:
-            sid = str(row.get("session_id") or "")
-            is_child = bool(sid and sid in child_ids)
-            if is_child and not include_children:
-                hidden_children += 1
-                continue
-            if len(results) < eff_limit:
-                if is_child or (is_home_view and row.get("is_current")):
-                    item = dict(row)
-                    if is_child:
-                        item["is_collaboration_child"] = True
-                    if is_home_view:
-                        item["is_current"] = False
-                    results.append(item)
-                else:
-                    results.append(row)
-        return {
-            "current_profile": mgr.current_profile,
-            "query": query_str,
-            "scope": scope,
-            "results": results,
-            "hidden_collaboration_children": hidden_children,
-            "include_children": bool(include_children),
         }
 
     @router.get("/api/sessions/{session_id}/items")
@@ -297,6 +229,20 @@ def build_sessions_router(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @router.post("/api/sessions/resident-workdir")
+    async def set_resident_workdir(
+        body: ResidentWorkdirRequest,
+        _token: str = Depends(require_http_auth),
+    ):
+        try:
+            if not body.profile.strip():
+                raise ValueError("Missing profile")
+            mgr = get_manager().get_manager(body.profile)
+            paths = await resident_workdirs.configure(mgr, body.workdir, body.resident)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"current_profile": mgr.current_profile, "resident_workdirs": paths}
+
     @router.post("/api/sessions/archive")
     async def archive_sessions_api(
         body: ArchiveSessionsRequest,
@@ -395,13 +341,13 @@ def build_sessions_router(
 
     return router, {
         "get_sessions": get_sessions,
-        "search_sessions_api": search_sessions_api,
         "get_session_items_page": get_session_items_page,
         "get_session_item_detail": get_session_item_detail,
         "create_new_session_api": create_new_session_api,
         "switch_session_api": switch_session_api,
         "sync_session_api": sync_session_api,
         "remove_session_api": remove_session_api,
+        "set_resident_workdir": set_resident_workdir,
         "archive_sessions_api": archive_sessions_api,
         "unarchive_sessions_api": unarchive_sessions_api,
         "remove_workspace_api": remove_workspace_api,

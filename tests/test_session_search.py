@@ -1,17 +1,16 @@
 import os
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
 
 os.environ.setdefault("VIBEONE_WEB_TOKEN", "test-token")
 
-from fastapi import HTTPException  # noqa: E402
-
 import server  # noqa: E402
 from vibeone import AgyACPManager, CodexAppServerManager, SessionStore  # noqa: E402
 
 
-class SessionFullTextSearchTest(unittest.IsolatedAsyncioTestCase):
+class SessionSearchRemovalTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -115,161 +114,69 @@ class SessionFullTextSearchTest(unittest.IsolatedAsyncioTestCase):
         self.store._conn.close()
         self._tmp.cleanup()
 
-    async def test_store_search_strictly_isolates_profiles_and_prioritizes_user_snippet(self) -> None:
-        # Empty profile fails closed
-        self.assertEqual(self.store.search_sessions("", "webpush"), [])
+    async def test_search_endpoint_and_entry_points_retired(self):
+        self.assertNotIn("/api/sessions/search", {route.path for route in server.app.routes})
+        self.assertFalse(hasattr(server, "search_sessions_api"))
+        self.assertFalse(hasattr(self.store, "search_sessions"))
+        for mgr in (self.mgr_agy2, self.mgr_codex):
+            self.assertFalse(hasattr(mgr, "search_sessions"))
+        root = Path(__file__).resolve().parents[1]
+        for path in ("index.html", "templates/modals-settings.html"):
+            html = (root / path).read_text()
+            self.assertNotIn('id="sidebar-search"', html)
+            self.assertNotIn('id="archived-search"', html)
+        for path in (root / "static").glob("app*.js"):
+            self.assertNotIn("/api/sessions/search", path.read_text(), path.name)
 
-        # agy2 search must NOT return codex or agy sessions
-        hits_agy2 = self.store.search_sessions("agy2", "webpush")
-        sids_agy2 = {h["session_id"] for h in hits_agy2}
-        self.assertIn("s_a_main", sids_agy2)
-        self.assertNotIn("s_b_codex", sids_agy2)
-        self.assertNotIn("s_c_other", sids_agy2)
+    async def test_profiles_keep_distinct_history_without_index(self):
+        for profile, ids in (("agy", {"s_c_other"}), ("codex", {"s_b_codex"}),
+                             ("agy2", {"s_a_main", "s_a_archived", "s_a_tool",
+                                       "s_a_hidden_dir", "s_a_hidden_sess"})):
+            self.assertEqual({r["session_id"] for r in self.store.list_sessions(profile=profile)}, ids)
+        self.assertEqual([i["type"] for i in self.store.load_items("s_a_main")],
+                         ["thought", "assistant", "user"])
 
-        main_hit = next(h for h in hits_agy2 if h["session_id"] == "s_a_main")
-        self.assertEqual(main_hit["match_type"], "user")
-        self.assertEqual(main_hit["match_count"], 3)
-        self.assertIn("排查 webpush", main_hit["snippet"])
-
-        # Searching a keyword that only exists in profile 'agy' returns nothing in 'agy2'
-        self.assertEqual(self.store.search_sessions("agy2", "token_secret_999"), [])
-        hits_agy = self.store.search_sessions("agy", "token_secret_999")
-        self.assertEqual([h["session_id"] for h in hits_agy], ["s_c_other"])
-
-    async def test_store_search_tool_content_and_ignores_json_structural_keys(self) -> None:
-        # Matches tool output and multi-term query
-        hits = self.store.search_sessions("agy2", "AssertionError 200")
-        self.assertEqual([h["session_id"] for h in hits], ["s_a_tool"])
-        self.assertEqual(hits[0]["match_type"], "tool")
-        self.assertIn("AssertionError", hits[0]["snippet"])
-
-        # Should NOT falsely match JSON structural keys like "toolCallId" or "call_xyz_unique"
-        self.assertEqual(self.store.search_sessions("agy2", "toolCallId"), [])
-        self.assertEqual(self.store.search_sessions("agy2", "call_xyz_unique"), [])
-
-    async def test_manager_search_respects_active_archived_hidden_and_profile_scope(self) -> None:
-        active_hits = await self.mgr_agy2.search_sessions("webpush", scope="active")
-        self.assertEqual([h["session_id"] for h in active_hits], ["s_a_main"])
-
-        # Archived session is excluded from active scope, included in archived scope
-        self.assertEqual(await self.mgr_agy2.search_sessions("秘密归档关键词", scope="active"), [])
-        arc_hits = await self.mgr_agy2.search_sessions("秘密归档关键词", scope="archived")
-        self.assertEqual([h["session_id"] for h in arc_hits], ["s_a_archived"])
-        self.assertTrue(arc_hits[0]["is_archived"])
-
-        # Codex manager only sees codex sessions, never agy2 or agy
-        codex_hits = await self.mgr_codex.search_sessions("webpush", scope="active")
-        self.assertEqual([h["session_id"] for h in codex_hits], ["s_b_codex"])
-        self.assertEqual(await self.mgr_codex.search_sessions("token_secret_999", scope="all"), [])
-
-    async def test_http_search_endpoint_profile_isolation_and_invalid_profile(self) -> None:
-        orig_managers = dict(server.manager._managers)
-        orig_current = server.manager.current_profile
-        try:
-            server.manager._managers["agy2"] = self.mgr_agy2
-            server.manager._managers["codex"] = self.mgr_codex
-            server.manager.current_profile = "agy2"
-
-            body_a = await server.search_sessions_api(
-                q="webpush", profile="agy2", session_id=None, scope="active", limit=50, _token="test-token"
-            )
-            self.assertEqual(body_a["current_profile"], "agy2")
-            self.assertEqual([r["session_id"] for r in body_a["results"]], ["s_a_main"])
-
-            body_b = await server.search_sessions_api(
-                q="webpush", profile="codex", session_id=None, scope="active", limit=50, _token="test-token"
-            )
-            self.assertEqual(body_b["current_profile"], "codex")
-            self.assertEqual([r["session_id"] for r in body_b["results"]], ["s_b_codex"])
-
-            # Invalid profile MUST return 400 rather than falling back to another account
-            with self.assertRaises(HTTPException) as ctx:
-                await server.search_sessions_api(
-                    q="nonexistent_profile_xyz",
-                    profile="nonexistent_profile_xyz",
-                    session_id=None,
-                    scope="active",
-                    limit=50,
-                    _token="test-token",
-                )
-            self.assertEqual(ctx.exception.status_code, 400)
-        finally:
-            server.manager._managers.clear()
-            server.manager._managers.update(orig_managers)
-            server.manager.current_profile = orig_current
-
-    async def test_fts5_short_terms_special_chars_and_mutation_sync(self) -> None:
-        self.assertTrue(self.store._fts5_enabled)
-
-        # Short (<3 char) Chinese & English terms still match accurately
-        short_zh = self.store.search_sessions("agy2", "推送")
-        self.assertEqual([h["session_id"] for h in short_zh], ["s_a_main"])
-
-        # Special FTS5 syntax characters should be treated literally without raising errors
-        self.store.upsert_item(
-            "s_a_main",
-            {"id": "i_spec", "type": "assistant", "text": 'Check "foo-bar:baz*" AND OR NOT', "ts": 505.0},
-        )
-        spec_hits = self.store.search_sessions("agy2", '"foo-bar:baz*"')
-        self.assertEqual([h["session_id"] for h in spec_hits], ["s_a_main"])
-
-        # Updating an item replaces old FTS5 content
-        self.store.upsert_item(
-            "s_a_main",
-            {"id": "i_spec", "type": "assistant", "text": "replaced_unique_marker_xyz", "ts": 506.0},
-        )
-        self.assertEqual(self.store.search_sessions("agy2", "foo-bar:baz*"), [])
-        self.assertEqual(
-            [h["session_id"] for h in self.store.search_sessions("agy2", "replaced_unique_marker_xyz")],
-            ["s_a_main"],
-        )
-
-        # Deleting a session removes its FTS5 entries
-        self.store.delete_session("s_a_tool")
-        self.assertEqual(self.store.search_sessions("agy2", "AssertionError"), [])
-
-    async def test_fts5_v2_migration_tool_output_truncation_and_clear(self) -> None:
-        # Verify v2 schema & contentless_delete on SQLite >= 3.43
-        self.assertEqual(self.store.get_meta("fts5_items_version"), 2)
-
-        # Tool output beyond 4096 chars is preserved in items payload but truncated in FTS index
-        long_output = "head_marker_alpha " + ("x" * 5000) + " tail_marker_omega"
-        self.store.upsert_item(
-            "s_a_tool",
-            {
-                "id": "i_long_tool",
-                "type": "tool",
-                "name": "run_command",
-                "output": long_output,
-                "ts": 410.0,
-            },
-        )
-        stored = self.store.get_item("i_long_tool")
-        self.assertIsNotNone(stored)
-        self.assertIn("tail_marker_omega", stored["output"])
-        self.assertEqual(
-            [h["session_id"] for h in self.store.search_sessions("agy2", "head_marker_alpha")],
-            ["s_a_tool"],
-        )
-        self.assertEqual(self.store.search_sessions("agy2", "tail_marker_omega"), [])
-
-        # Clear single session removes its FTS entries cleanly
+    async def test_tool_detail_and_updates_remain_lossless(self):
+        item = self.store.get_item("i_t1")
+        self.assertEqual(item["args"], {"CommandLine": "pytest tests/test_quota.py"})
+        self.assertIn("AssertionError", item["output"])
+        item["output"] += "x" * 5000 + "末尾"
+        self.store.upsert_item("s_a_tool", item)
+        self.assertEqual(self.store.load_items("s_a_tool"), [item])
+        item["id"] = "replacement"
+        self.store.replace_session_items("s_a_tool", [item])
+        self.assertIsNone(self.store.get_item("i_t1"))
+        self.assertEqual(self.store.load_items("s_a_tool"), [item])
         self.store.clear_session("s_a_tool")
-        self.assertEqual(self.store.search_sessions("agy2", "head_marker_alpha"), [])
+        self.assertIsNone(self.store.get_item("replacement"))
+        self.assertEqual(len(self.store.load_items("s_a_main")), 3)
+        self.assertFalse(self.store._conn.execute(
+            "SELECT name FROM sqlite_master WHERE name GLOB 'items_fts*'"
+        ).fetchall())
 
-        # Re-opening DB with old fts5_items_version=1 triggers clean v2 rebuild
-        db_path = self.root / "search_test.db"
+    async def test_retire_orphan_version_without_recreating_index(self):
         self.store.set_meta("fts5_items_version", 1)
-        reopened = SessionStore(db_path)
-        try:
-            self.assertEqual(reopened.get_meta("fts5_items_version"), 2)
-            self.assertEqual(
-                [h["session_id"] for h in reopened.search_sessions("agy2", "webpush")],
-                ["s_a_main", "s_a_hidden_sess", "s_a_hidden_dir"],
-            )
-            reopened.optimize_fts5()
-        finally:
-            reopened._conn.close()
+        with closing(SessionStore(self.store.db_path)._conn) as db:
+            self.assertIsNone(db.execute("SELECT value FROM meta WHERE key='fts5_items_version'").fetchone())
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='items_fts'").fetchone())
+
+    async def test_busy_compaction_keeps_history_readable(self):
+        import sqlite3
+        from unittest.mock import patch
+
+        class BusyVacuum(sqlite3.Connection):
+            def execute(self, sql, *args):
+                if sql == "VACUUM":
+                    raise sqlite3.OperationalError("busy")
+                return super().execute(sql, *args)
+
+        self.store._conn.execute("CREATE VIRTUAL TABLE items_fts USING fts5(content)")
+        connect = sqlite3.connect
+        with patch("vibeone.store.sqlite3.connect", lambda *a, **kw: connect(*a, factory=BusyVacuum, **kw)):
+            reopened = SessionStore(self.store.db_path)
+        self.addCleanup(reopened._conn.close)
+        self.assertEqual(reopened.load_items("s_a_tool"), self.store.load_items("s_a_tool"))
+        self.assertFalse(reopened._conn.execute("SELECT name FROM sqlite_master WHERE name='items_fts'").fetchall())
 
     async def test_streaming_deferred_upsert_coalesces_and_flushes(self) -> None:
         import asyncio
@@ -304,10 +211,7 @@ class SessionFullTextSearchTest(unittest.IsolatedAsyncioTestCase):
         saved = self.store.get_item("asst_stream_1")
         self.assertIsNotNone(saved)
         self.assertEqual(saved["text"], "part1 part2_unique_stream part3")
-        self.assertEqual(
-            [h["session_id"] for h in self.store.search_sessions("agy2", "part2_unique_stream")],
-            [sid],
-        )
+        self.assertEqual(self.store.load_items(sid)[-1], saved)
 
     async def test_server_import_uses_isolated_test_db_path(self) -> None:
         from vibeone import config

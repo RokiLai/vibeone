@@ -2,7 +2,7 @@
 
 from typing import Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 
 class SwitchProfileRequest(BaseModel):
@@ -90,6 +90,12 @@ class RemoveSessionRequest(BaseModel):
 class ArchiveSessionsRequest(BaseModel):
     session_ids: List[str]
     profile: Optional[str] = None
+
+
+class ResidentWorkdirRequest(BaseModel):
+    profile: str
+    workdir: str
+    resident: StrictBool
 
 
 class RemoveWorkdirRequest(BaseModel):

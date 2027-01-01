@@ -7,10 +7,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from . import config
+from . import config, session_auto_archive
 from .store_auth import StoreAuthMixin
 from .store_items import StoreItemsPaginationMixin
-from .store_search import StoreSearchMixin
 
 logger = config.logger
 _META_MISSING = object()
@@ -20,7 +19,7 @@ _META_MISSING = object()
 # ---------------------------------------------------------------------------
 
 
-class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
+class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin):
     """Stores structured chat items in SQLite so mobile reconnects restore instantly."""
 
     def __init__(self, db_path: Path):
@@ -96,9 +95,21 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
             )
             """
         )
-        self._fts5_enabled = False
-        self._init_fts5()
+        # Only the derived search index is obsolete. Keep all message payloads intact.
+        if self._conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='items_fts'").fetchone():
+            with self._conn:
+                self._conn.execute("DELETE FROM meta WHERE key = 'fts5_items_version'")
+                self._conn.execute("DROP TABLE items_fts")
+            try:
+                self._conn.execute("VACUUM")
+            except sqlite3.OperationalError as exc:
+                logger.warning("Search index removed, database compaction deferred: %s", exc)
+        elif self._conn.execute("SELECT 1 FROM meta WHERE key = 'fts5_items_version'").fetchone():
+            self._conn.execute("DELETE FROM meta WHERE key = 'fts5_items_version'")
         self._conn.commit()
+        session_auto_archive.initialize(self._conn)
+        self._archive_history = session_auto_archive.load_history(self._conn)
+        self._archive_heads = {}
 
     def upsert_session(
         self,
@@ -146,6 +157,7 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
                 (session_id, workdir, title or "新会话", now, ts, prof),
             )
         self._conn.commit()
+        session_auto_archive.changed(self)
 
     def touch_session(self, session_id: str, ts: Optional[float] = None) -> None:
         if not session_id:
@@ -156,6 +168,7 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
             (val, session_id),
         )
         self._conn.commit()
+        session_auto_archive.changed(self)
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         row = self._conn.execute(
@@ -174,29 +187,16 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
         }
 
     def list_sessions(self, limit: int = 100, profile: Optional[str] = None) -> List[Dict[str, Any]]:
-        if profile:
-            rows = self._conn.execute(
-                """
-                SELECT s.session_id, s.workdir, s.title, s.created_at, s.updated_at,
-                       (SELECT COUNT(*) FROM items i WHERE i.session_id = s.session_id) AS item_count
-                FROM sessions s
-                WHERE s.profile = ?
-                ORDER BY s.updated_at DESC
-                LIMIT ?
-                """,
-                (profile, limit),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT s.session_id, s.workdir, s.title, s.created_at, s.updated_at,
-                       (SELECT COUNT(*) FROM items i WHERE i.session_id = s.session_id) AS item_count
-                FROM sessions s
-                ORDER BY s.updated_at DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
+        where = "WHERE s.profile = ?" if profile else ""
+        rows = self._conn.execute(
+            f"""
+            SELECT s.session_id, s.workdir, s.title, s.created_at, s.updated_at,
+                   (SELECT COUNT(*) FROM items i WHERE i.session_id = s.session_id) AS item_count
+            FROM sessions s {where}
+            ORDER BY s.updated_at DESC LIMIT ?
+            """,
+            (profile, limit) if profile else (limit,),
+        ).fetchall()
         return [
             {
                 "session_id": r[0],
@@ -207,6 +207,23 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
                 "item_count": r[5],
             }
             for r in rows
+        ]
+
+    def _list_session_summaries(self, limit: int, profile: Optional[str]) -> List[Dict[str, Any]]:
+        """Check history in the same snapshot as the session, stopping at the first item."""
+        rows = self._conn.execute(
+            """
+            SELECT s.session_id, s.workdir, s.title, s.updated_at,
+                   EXISTS(SELECT 1 FROM items i WHERE i.session_id = s.session_id)
+            FROM sessions s WHERE (? IS NULL OR s.profile = ?)
+            ORDER BY s.updated_at DESC LIMIT ?
+            """,
+            (profile or None, profile, limit),
+        )
+        return [
+            {"session_id": sid, "workdir": cwd, "title": title,
+             "updated_at": updated, "has_local_history": bool(has_items)}
+            for sid, cwd, title, updated, has_items in rows
         ]
 
     def count_items(self, session_id: str) -> int:
@@ -226,13 +243,13 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
         if not session_id:
             return
         with self._conn:
-            if self._fts5_enabled:
-                self._conn.execute(
-                    "DELETE FROM items_fts WHERE rowid IN (SELECT seq FROM items WHERE session_id = ?)",
-                    (session_id,),
-                )
             self._conn.execute("DELETE FROM items WHERE session_id = ?", (session_id,))
             self._conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+            self._conn.execute("DELETE FROM archive_history WHERE session_id = ?", (session_id,))
+            self._conn.execute("DELETE FROM archive_restores WHERE session_id = ?", (session_id,))
+        for history in self._archive_history.values():
+            history.pop(session_id, None)
+        session_auto_archive.changed(self)
         if self._sessions_with_items_cache is not None:
             self._sessions_with_items_cache.discard(session_id)
 
@@ -240,6 +257,8 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
         cached = self._meta_cache.get(key, _META_MISSING)
         if cached is not _META_MISSING and type(cached) is type(value) and cached == value:
             return
+        if key == "archived_sessions" and isinstance(cached, dict) and isinstance(value, dict):
+            session_auto_archive.restore_linked_children(self, cached, value)
         self._conn.execute(
             "INSERT INTO meta (key, value) VALUES (?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -247,6 +266,8 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
         )
         self._conn.commit()
         self._meta_cache[key] = copy.deepcopy(value)
+        if key in session_auto_archive.STATE_KEYS:
+            session_auto_archive.changed(self, key)
 
     def get_meta(self, key: str, default: Any = None) -> Any:
         if key in self._meta_cache:
@@ -285,13 +306,6 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
             """,
             (item_id, session_id, item_type, payload, created_at, now),
         )
-        if self._fts5_enabled:
-            row = db.execute(
-                "SELECT seq FROM items WHERE item_id = ?",
-                (item_id,),
-            ).fetchone()
-            if row:
-                self._upsert_fts5_item(int(row[0]), item, conn=db)
 
     def upsert_item(self, session_id: str, item: Dict[str, Any]) -> None:
         now = time.time()
@@ -403,17 +417,10 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
 
     def clear_session(self, session_id: Optional[str] = None) -> None:
         if session_id:
-            if self._fts5_enabled:
-                self._conn.execute(
-                    "DELETE FROM items_fts WHERE rowid IN (SELECT seq FROM items WHERE session_id = ?)",
-                    (session_id,),
-                )
             self._conn.execute("DELETE FROM items WHERE session_id = ?", (session_id,))
             if self._sessions_with_items_cache is not None:
                 self._sessions_with_items_cache.discard(session_id)
         else:
-            if self._fts5_enabled:
-                self._clear_fts5_table()
             self._conn.execute("DELETE FROM items")
             if self._sessions_with_items_cache is not None:
                 self._sessions_with_items_cache.clear()
@@ -422,14 +429,8 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
     def replace_session_items(self, session_id: str, items: List[Dict[str, Any]]) -> None:
         now = time.time()
         with self._conn:
-            if self._fts5_enabled:
-                self._conn.execute(
-                    "DELETE FROM items_fts WHERE rowid IN (SELECT seq FROM items WHERE session_id = ?)",
-                    (session_id,),
-                )
             self._conn.execute("DELETE FROM items WHERE session_id = ?", (session_id,))
             rows = []
-            items_by_id: Dict[str, Dict[str, Any]] = {}
             for it in items:
                 created_at = float(it.get("ts", now))
                 rows.append(
@@ -442,7 +443,6 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
                         now,
                     )
                 )
-                items_by_id[it["id"]] = it
             if rows:
                 self._conn.executemany(
                     """
@@ -452,24 +452,6 @@ class SessionStore(StoreAuthMixin, StoreItemsPaginationMixin, StoreSearchMixin):
                     """,
                     rows,
                 )
-                if self._fts5_enabled:
-                    seq_rows = self._conn.execute(
-                        "SELECT seq, item_id FROM items WHERE session_id = ?",
-                        (session_id,),
-                    ).fetchall()
-                    fts_rows = []
-                    for seq, iid in seq_rows:
-                        it = items_by_id.get(iid)
-                        if it is None:
-                            continue
-                        text = self._extract_item_search_text(it, for_index=True)
-                        if text:
-                            fts_rows.append((seq, text))
-                    if fts_rows:
-                        self._conn.executemany(
-                            "INSERT INTO items_fts (rowid, content) VALUES (?, ?)",
-                            fts_rows,
-                        )
         if self._sessions_with_items_cache is not None and session_id:
             if rows:
                 self._sessions_with_items_cache.add(session_id)

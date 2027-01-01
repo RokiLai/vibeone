@@ -10,6 +10,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from vibeone import auth_http, config, passkey, quota, restart
 from vibeone.collaboration.control import controls, router as collaboration_router
+from vibeone.session_auto_archive import auto_archive
 from vibeone.event_loop_monitor import monitor_event_loop
 from vibeone.auth_flow import ProfileAuthFlowManager
 from vibeone.auth_http import (
@@ -129,7 +130,7 @@ config.register_deferred_restart_hook(maybe_trigger_deferred_restart)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     with monitor_event_loop(config.logger):
-        async with controls(app, manager):
+        async with controls(app, manager), auto_archive(manager):
             manager.schedule_prewarm()
             manager.start_binary_watcher()
             asyncio.create_task(asyncio.to_thread(cleanup_orphan_uploads))

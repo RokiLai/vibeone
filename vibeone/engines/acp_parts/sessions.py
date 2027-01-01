@@ -1,4 +1,4 @@
-"""ACP session list caching, merging, activation, and full-text search."""
+"""ACP session list caching, merging and activation."""
 
 import asyncio
 import base64
@@ -11,12 +11,14 @@ import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import unquote, urlparse
 
 from fastapi import WebSocket
 
+from ... import session_auto_archive
 from ... import config, quota
 from ..base import SessionRuntime
 
@@ -24,7 +26,7 @@ logger = config.logger
 
 
 class ACPSessionsMixin:
-    """ACP session list caching, merging, activation, and full-text search."""
+    """ACP session list caching, merging and activation."""
 
     def _invalidate_acp_session_list_cache(self) -> None:
         self._acp_session_list_cache = None
@@ -97,6 +99,7 @@ class ACPSessionsMixin:
             sessions = [s for s in (res.get("sessions") or []) if isinstance(s, dict)]
             self._acp_session_list_cache = sessions
             self._acp_session_list_cache_time = time.time()
+            session_auto_archive.observe_remote(self, sessions)
             if not fut.done():
                 fut.set_result(sessions)
             return sessions
@@ -115,6 +118,7 @@ class ACPSessionsMixin:
         include_archived: bool = False,
         force_refresh: bool = False,
     ) -> List[Dict[str, Any]]:
+        session_auto_archive.profile_seen(self)
         hidden = set() if include_hidden else self._get_hidden_sessions()
         hidden_dirs = [] if include_hidden else self._get_hidden_workdirs()
         is_hidden_dir = self._build_hidden_workdir_matcher(hidden_dirs)
@@ -133,6 +137,7 @@ class ACPSessionsMixin:
         inode_to_cwd: Dict[Tuple[int, int], str] = {}
         cwd_to_inode: Dict[str, Optional[Tuple[int, int]]] = {}
 
+        @cache
         def resolve_group_cwd(raw_cwd: str) -> str:
             canon = self._canonical_workdir(raw_cwd) or raw_cwd
             if canon in cwd_to_inode:
@@ -161,18 +166,18 @@ class ACPSessionsMixin:
         # 1. Local SQLite sessions (auto-reclaim any abandoned non-current empty sessions)
         empty_tracked = self._get_empty_sessions()
         reclaimed_sids: Set[str] = set()
-        for row in self.store.list_sessions(limit=200, profile=self.current_profile):
+        for row in self.store._list_session_summaries(limit=200, profile=self.current_profile):
             sid = row["session_id"]
             cwd = resolve_group_cwd(row["workdir"])
-            item_count = int(row["item_count"] or 0)
+            has_history = row["has_local_history"]
             rt = self._runtimes.get(sid)
             if (
                 sid not in visible_override
                 and sid not in archived_map
                 and not (rt and (rt.is_busy or rt.pending_permissions or rt.items))
-                and (item_count == 0 or sid in empty_tracked)
+                and (not has_history or sid in empty_tracked)
             ):
-                if item_count == 0:
+                if not has_history:
                     self.store.delete_session(sid)
                     self._runtimes.pop(sid, None)
                     self._remove_from_acp_session_list_cache(sid)
@@ -192,7 +197,7 @@ class ACPSessionsMixin:
                 "dir_name": Path(cwd).name or cwd,
                 "title": row["title"] or "新会话",
                 "updated_at": float(row["updated_at"] or 0),
-                "has_local_history": item_count > 0,
+                "has_local_history": has_history,
                 "is_current": sid == cur_sid,
             }
 
@@ -289,6 +294,12 @@ class ACPSessionsMixin:
             }
 
         unread_map = self.get_unread_map()
+        for sid, path, title, ts in session_auto_archive.extra_history(self, merged, hidden, is_hidden_dir):
+            if include_archived or sid not in archived_map:
+                cwd = resolve_group_cwd(path)
+                merged[sid] = {"session_id": sid, "cwd": cwd, "title": title,
+                               "dir_name": Path(cwd).name or cwd, "updated_at": ts,
+                               "has_local_history": sid in sessions_with_items}
         items = list(merged.values())
         for it in items:
             sid = it["session_id"]
@@ -368,82 +379,3 @@ class ACPSessionsMixin:
                 await self._send_request("session/close", {"sessionId": sid}, timeout=3.0)
             except Exception:
                 pass
-
-    async def search_sessions(
-        self,
-        query: str,
-        *,
-        scope: str = "active",
-        active_session_id: Optional[str] = None,
-        limit: int = 50,
-    ) -> List[Dict[str, Any]]:
-        """Full-text search sessions strictly scoped to this manager's current profile."""
-        raw_q = str(query or "").strip()
-        if not raw_q:
-            return []
-
-        scope_norm = str(scope or "active").strip().lower()
-        if scope_norm not in ("active", "archived", "all"):
-            scope_norm = "active"
-
-        hidden = self._get_hidden_sessions()
-        hidden_dirs = self._get_hidden_workdirs()
-        archived_map = self._get_archived_sessions()
-        cur_sid = str(active_session_id or "").strip() or self.session_id
-        viewed_sids = self._viewed_session_ids()
-        if cur_sid:
-            viewed_sids.add(cur_sid)
-
-        excluded_sids: Set[str] = set(hidden) - viewed_sids
-        only_sids: Optional[Set[str]] = None
-        if scope_norm == "active":
-            excluded_sids.update(archived_map.keys())
-        elif scope_norm == "archived":
-            only_sids = set(archived_map.keys()) - excluded_sids
-            if not only_sids:
-                return []
-
-        self._flush_pending_items()
-        profile = self.current_profile
-        raw_hits = await asyncio.to_thread(
-            self.store.search_sessions,
-            profile,
-            raw_q,
-            limit=max(1, min(int(limit or 50), 200)),
-            excluded_session_ids=excluded_sids,
-            only_session_ids=only_sids,
-        )
-
-        is_hidden_dir = self._build_hidden_workdir_matcher(hidden_dirs)
-        results: List[Dict[str, Any]] = []
-        for row in raw_hits:
-            sid = row["session_id"]
-            if sid in self._btw_sessions:
-                continue
-            cwd = self._canonical_workdir(row["workdir"]) or row["workdir"]
-            if sid not in viewed_sids and is_hidden_dir(cwd):
-                continue
-            rt = self._runtimes.get(sid)
-            archived_at = float(archived_map.get(sid, 0.0) or 0.0)
-            results.append(
-                {
-                    "session_id": sid,
-                    "cwd": cwd,
-                    "dir_name": Path(cwd).name or cwd,
-                    "title": row["title"] or "新会话",
-                    "updated_at": float(row["updated_at"] or 0.0),
-                    "has_local_history": True,
-                    "is_current": sid == cur_sid,
-                    "is_busy": bool(rt and rt.is_busy),
-                    "pending_permissions": len(rt.pending_permissions) if rt else 0,
-                    "is_archived": sid in archived_map,
-                    "archived_at": archived_at,
-                    "matched_in": row["matched_in"],
-                    "match_count": int(row["match_count"] or 0),
-                    "snippet": row["snippet"] or "",
-                    "match_type": row["match_type"] or "",
-                    "match_item_id": row["match_item_id"] or "",
-                    "match_ts": float(row["match_ts"] or 0.0),
-                }
-            )
-        return results
