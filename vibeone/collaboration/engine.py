@@ -108,7 +108,7 @@ async def new_session(manager, workdir, title, model=None, mode=DEFAULT_DELEGATI
             if model:
                 await apply_model(manager, runtime, model)
             else:
-                await manager._apply_preferred_model(rt=runtime)
+                await manager._apply_preferred_model(rt=runtime, new_session=True)
         manager.store.upsert_session(sid, workdir, title, profile=manager.current_profile)
         return runtime
 

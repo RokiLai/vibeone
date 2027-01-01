@@ -229,15 +229,23 @@ class CodexCatalogMixin:
             default_id = str(out[0]["modelId"])
         return out, default_id
 
-    def _apply_codex_session_meta(self, res: Dict[str, Any], rt: Optional[SessionRuntime] = None) -> None:
+    def _apply_codex_session_meta(
+        self,
+        res: Dict[str, Any],
+        rt: Optional[SessionRuntime] = None,
+        *,
+        new_session: bool = False,
+    ) -> None:
         target = rt or self._active_runtime()
         if not target:
             return
         target.current_mode = self._get_preferred_mode()
-        preferred_model = self._get_preferred_model()
         valid_ids = self._get_available_model_ids()
-        if preferred_model and (not valid_ids or preferred_model in valid_ids):
-            target.current_model = preferred_model
+        wanted = self._get_preferred_model() if new_session else self._get_session_model(target.session_id)
+        if wanted and (not valid_ids or wanted in valid_ids):
+            target.current_model = wanted
+            if new_session:
+                self._set_session_model(target.session_id, wanted)
             return
         raw_model = str(res.get("model") or "").strip()
         raw_effort = str(res.get("reasoningEffort") or "").strip()
@@ -248,15 +256,18 @@ class CodexCatalogMixin:
             target.current_model = raw_model
         elif self._default_model_id:
             target.current_model = self._default_model_id
+        if new_session and target.current_model:
+            self._set_session_model(target.session_id, target.current_model)
 
     def _sync_preferred_model(self, rt: Optional[SessionRuntime] = None) -> None:
+        """Restore this session's own saved model without overwriting it with the global default."""
         target = rt or self._active_runtime()
-        if not target or target.is_busy:
+        if not target or not target.session_id or target.is_busy:
             return
-        preferred_model = self._get_preferred_model()
+        saved_model = self._get_session_model(target.session_id)
         valid_ids = self._get_available_model_ids()
-        if preferred_model and (not valid_ids or preferred_model in valid_ids):
-            target.current_model = preferred_model
+        if saved_model and (not valid_ids or saved_model in valid_ids):
+            target.current_model = saved_model
 
     async def set_mode(self, mode_id: str, sid: Optional[str] = None) -> None:
         mid = str(mode_id or "").strip()
@@ -288,6 +299,7 @@ class CodexCatalogMixin:
         else:
             self.current_model = model_id
         self._set_preferred_model(model_id)
+        self._set_session_model(target_sid, model_id)
         await self.broadcast_status()
 
     async def _refresh_codex_skills(self) -> None:

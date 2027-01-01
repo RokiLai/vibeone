@@ -462,5 +462,6 @@ class ACPSessionOpsMixin:
         else:
             self.current_model = model_id
         self._set_preferred_model(model_id)
+        self._set_session_model(target_sid, model_id)
         logger.info("Switched ACP model to: %s (profile=%s)", model_id, self.current_profile)
         await self.broadcast_status()

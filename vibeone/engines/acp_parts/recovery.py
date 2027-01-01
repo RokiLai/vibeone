@@ -274,7 +274,7 @@ class ACPRecoveryMixin:
                                 exc,
                             )
                 if restore_model:
-                    target_model = desired_model or self._get_preferred_model()
+                    target_model = desired_model or self._get_session_model(clean_sid)
                     valid_ids = self._get_available_model_ids()
                     if (
                         target_model

@@ -229,6 +229,21 @@ class BaseEngineManager(ClientTransportMixin, EngineStateHelpersMixin, EngineUnr
         elif self.current_profile == config.DEFAULT_AGY_PROFILE:
             self.store.set_meta("preferred_model", mid)
 
+    def _get_session_model(self, sid: str) -> str:
+        m = self.store.get_meta("session_models", {})
+        return str(m.get(sid) or "").strip() if isinstance(m, dict) else ""
+
+    def _set_session_model(self, sid: str, model_id: str) -> None:
+        mid = str(model_id or "").strip()
+        if not sid or not mid:
+            return
+        m = self.store.get_meta("session_models", {})
+        if not isinstance(m, dict):
+            m = {}
+        if m.get(sid) != mid:
+            m[sid] = mid
+            self.store.set_meta("session_models", m)
+
     def _current_profile_email(self) -> Optional[str]:
         try:
             return config.read_agy_auth(self.current_profile).get("id_token_email") or None

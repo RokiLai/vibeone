@@ -234,31 +234,42 @@ class ACPLifecycleMixin:
         raw[self.current_profile] = list(models)
         self.store.set_meta("profile_models_cache", raw)
 
-    async def _apply_preferred_model(self, rt: Optional[SessionRuntime] = None) -> None:
+    async def _apply_preferred_model(self, rt: Optional[SessionRuntime] = None, *, new_session: bool = False) -> None:
+        """New sessions use the latest default model; existing sessions keep their own."""
         target = rt or self._active_runtime()
         if not target or not target.session_id or target.is_busy:
             return
-        preferred_model = self._get_preferred_model()
-        if not preferred_model or preferred_model == target.current_model:
+        if new_session:
+            wanted = self._get_preferred_model()
+        else:
+            wanted = self._get_session_model(target.session_id)
+        if not wanted or wanted == target.current_model:
+            if new_session and target.current_model:
+                self._set_session_model(target.session_id, target.current_model)
             return
         valid_ids = self._get_available_model_ids()
-        if valid_ids and preferred_model not in valid_ids:
+        if valid_ids and wanted not in valid_ids:
+            if new_session and target.current_model:
+                self._set_session_model(target.session_id, target.current_model)
             return
         try:
             await self._send_request(
                 "session/set_model",
-                {"sessionId": target.session_id, "modelId": preferred_model},
+                {"sessionId": target.session_id, "modelId": wanted},
                 timeout=10.0,
             )
-            target.current_model = preferred_model
+            target.current_model = wanted
+            if new_session:
+                self._set_session_model(target.session_id, wanted)
             logger.info(
-                "Restored preferred ACP model: %s (profile=%s, session=%s)",
-                preferred_model,
+                "Applied ACP model: %s (profile=%s, session=%s, new=%s)",
+                wanted,
                 self.current_profile,
                 target.session_id,
+                new_session,
             )
         except Exception as exc:
-            logger.warning("Could not restore preferred model %s: %s", preferred_model, exc)
+            logger.warning("Could not apply model %s: %s", wanted, exc)
 
     async def _create_new_session(
         self, clear_history: bool = True, workdir: Optional[str] = None, *, allow_recovery: bool = True
@@ -277,7 +288,7 @@ class ACPLifecycleMixin:
         self.session_id = new_sid
         self._apply_session_meta(new_res, rt=rt)
         await self._apply_default_mode(rt=rt)
-        await self._apply_preferred_model(rt=rt)
+        await self._apply_preferred_model(rt=rt, new_session=True)
         self._set_profile_session_id(new_sid)
 
         if clear_history:

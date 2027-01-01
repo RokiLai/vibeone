@@ -302,7 +302,7 @@ class CodexPoolTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(agy_r._get_preferred_model(), "claude-opus-4-6-thinking-low")
             self.assertEqual(codex._get_preferred_model(), "gpt-5.4::xhigh")
 
-            # 3. ACP resume / switch_session restores preferred model when ACP defaults to neon-high
+            # 3. ACP switch_session preserves existing session's own model instead of overwriting with global default
             agy2._send_request.reset_mock()
 
             async def fake_load_or_resume(sid, cwd):
@@ -320,20 +320,30 @@ class CodexPoolTest(unittest.IsolatedAsyncioTestCase):
 
             agy2._load_or_resume_session = fake_load_or_resume
             await agy2.switch_session("s_resumed", workdir=str(self.root))
-            self.assertEqual(agy2.current_model, "gemini-4-neon-medium")
+            self.assertEqual(agy2.current_model, "gemini-4-neon-high")
+            set_model_calls = [
+                c for c in agy2._send_request.await_args_list if c.args and c.args[0] == "session/set_model"
+            ]
+            self.assertEqual(set_model_calls, [])
+
+            # If an existing session has its own saved model, resuming restores that saved model
+            agy2._set_session_model("s_saved", "claude-opus-4-6-thinking-low")
+            agy2._send_request.reset_mock()
+            await agy2.switch_session("s_saved", workdir=str(self.root))
+            self.assertEqual(agy2.current_model, "claude-opus-4-6-thinking-low")
             agy2._send_request.assert_any_await(
                 "session/set_model",
-                {"sessionId": "s_resumed", "modelId": "gemini-4-neon-medium"},
+                {"sessionId": "s_saved", "modelId": "claude-opus-4-6-thinking-low"},
                 timeout=10.0,
             )
 
-            # 4. Fast-path switch on idle ACP session also aligns to preferred model, but skips busy sessions
+            # 4. Fast-path switch on idle or busy ACP session keeps its own model
             idle_rt = agy2._get_or_create_runtime("s_idle", workdir=str(self.root))
             idle_rt.loaded_in_acp = True
             idle_rt.current_model = "gemini-4-neon-high"
             agy2._send_request.reset_mock()
             await agy2.switch_session("s_idle", workdir=str(self.root))
-            self.assertEqual(idle_rt.current_model, "gemini-4-neon-medium")
+            self.assertEqual(idle_rt.current_model, "gemini-4-neon-high")
 
             busy_rt = agy2._get_or_create_runtime("s_busy", workdir=str(self.root))
             busy_rt.loaded_in_acp = True
@@ -347,12 +357,39 @@ class CodexPoolTest(unittest.IsolatedAsyncioTestCase):
             ]
             self.assertEqual(set_model_calls, [])
 
-            # 5. Codex fast-path switch also aligns idle thread to preferred model::effort
+            # 5. New ACP session adopts the latest profile default model
+            agy2._send_request.reset_mock()
+            agy2._send_new_session_with_recovery = AsyncMock(
+                return_value={
+                    "sessionId": "s_fresh",
+                    "modes": {"currentModeId": "auto", "availableModes": [{"id": "auto", "name": "Auto"}]},
+                    "models": {
+                        "currentModelId": "gemini-4-neon-high",
+                        "availableModels": agy2.available_models,
+                    },
+                }
+            )
+            await agy2._create_new_session(clear_history=True, workdir=str(self.root), allow_recovery=False)
+            self.assertEqual(agy2.current_model, "gemini-4-neon-medium")
+            self.assertEqual(agy2._get_session_model("s_fresh"), "gemini-4-neon-medium")
+
+            # 6. Codex fast-path switch keeps existing thread's model; new thread uses latest default
             c_idle = codex._get_or_create_runtime("thr_idle", workdir=str(self.root))
             c_idle.loaded_in_acp = True
             c_idle.current_model = "gpt-5.4::medium"
             await codex.switch_session("thr_idle", workdir=str(self.root))
-            self.assertEqual(c_idle.current_model, "gpt-5.4::xhigh")
+            self.assertEqual(c_idle.current_model, "gpt-5.4::medium")
+
+            codex._send_new_session_with_recovery = AsyncMock(
+                return_value={
+                    "thread": {"id": "thr_fresh", "name": "New"},
+                    "model": "gpt-5.4",
+                    "reasoningEffort": "medium",
+                }
+            )
+            await codex._create_new_session(clear_history=True, workdir=str(self.root), allow_recovery=False)
+            self.assertEqual(codex.current_model, "gpt-5.4::xhigh")
+            self.assertEqual(codex._get_session_model("thr_fresh"), "gpt-5.4::xhigh")
         finally:
             config.DEFAULT_AGY_PROFILE = orig_default
 

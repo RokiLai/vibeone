@@ -236,9 +236,12 @@ class CodexLifecycleMixin:
             "approvalPolicy": approval_policy,
             "sandbox": sandbox_mode,
         }
-        base_model, _ = self._split_model_and_effort(
-            str(self._get_preferred_model() or self._default_model_id or "")
-        )
+        existing_rt = self._runtimes.get(sid)
+        rt_model = str(getattr(existing_rt, "current_model", "") or "").strip() if existing_rt else ""
+        saved_getter = getattr(self, "_get_session_model", None)
+        saved_model = saved_getter(sid) if callable(saved_getter) else ""
+        session_model = rt_model or (saved_model if isinstance(saved_model, str) else "")
+        base_model, _ = self._split_model_and_effort(session_model)
         if base_model:
             params["model"] = base_model
         binding = prepare_resume(self, params)
@@ -304,7 +307,7 @@ class CodexLifecycleMixin:
         rt.loaded_in_acp = True
         self._runtimes[new_sid] = rt
         self.session_id = new_sid
-        self._apply_codex_session_meta(new_res, rt=rt)
+        self._apply_codex_session_meta(new_res, rt=rt, new_session=True)
         self._set_profile_session_id(new_sid)
 
         if clear_history:
@@ -410,6 +413,8 @@ class CodexLifecycleMixin:
             new_rt.loaded_in_acp = True
             new_rt.current_mode = rt.current_mode
             new_rt.current_model = rt.current_model
+            if new_rt.current_model:
+                self._set_session_model(new_sid, new_rt.current_model)
             new_rt.usage = dict(rt.usage)
             copied_items = [dict(it) for it in rt.items]
             new_rt.items = copied_items
